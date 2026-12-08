@@ -1,9 +1,16 @@
 import type {
   DashboardSummary,
+  DemandAdjustmentPoint,
+  FeatureFlags,
   PipelineRunResponse,
   PipelineTriggerResponse,
+  PlanResponse,
   ProductForecastResponse,
+  ProductLeadTimeResponse,
   ProductsResponse,
+  PurchaseOrderListResponse,
+  PurchaseOrderOut,
+  PurchaseOrderReceiveResponse,
   SimulateRequest,
   SimulateResponse,
 } from "../types/api";
@@ -89,4 +96,64 @@ export function triggerPipelineRun(): Promise<PipelineTriggerResponse> {
 
 export function fetchPipelineRun(runId: number): Promise<PipelineRunResponse> {
   return requestJson<PipelineRunResponse>(`/api/pipeline/runs/${runId}`);
+}
+
+export function fetchFeatureFlags(): Promise<FeatureFlags> {
+  return requestJson<FeatureFlags>("/api/config/features");
+}
+
+export function fetchDemandAdjustment(productId: number): Promise<DemandAdjustmentPoint[]> {
+  return requestJson<DemandAdjustmentPoint[]>(`/api/products/${productId}/demand-adjustment`);
+}
+
+export function fetchProductLeadTime(productId: number): Promise<ProductLeadTimeResponse> {
+  return requestJson<ProductLeadTimeResponse>(`/api/products/${productId}/lead-time`);
+}
+
+export function planPurchaseRequisition(budget: number): Promise<PlanResponse> {
+  return requestJson<PlanResponse>("/api/purchase-requisition/plan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ budget }),
+  });
+}
+
+export function fetchPurchaseOrders(params: {
+  status?: string;
+  product_id?: number;
+  page?: number;
+  page_size?: number;
+}): Promise<PurchaseOrderListResponse> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+  });
+  return requestJson<PurchaseOrderListResponse>(`/api/purchase-orders?${qs.toString()}`);
+}
+
+export function createPurchaseOrders(
+  items: { product_id: number; quantity: number }[]
+): Promise<PurchaseOrderOut[]> {
+  return requestJson<PurchaseOrderOut[]>("/api/purchase-orders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items }),
+  });
+}
+
+export function receivePurchaseOrder(
+  poId: number,
+  body: { quantity_received: number; received_date: string | null }
+): Promise<PurchaseOrderReceiveResponse> {
+  return requestJson<PurchaseOrderReceiveResponse>(`/api/purchase-orders/${poId}/receive`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function cancelPurchaseOrder(poId: number): Promise<PurchaseOrderOut> {
+  return requestJson<PurchaseOrderOut>(`/api/purchase-orders/${poId}/cancel`, {
+    method: "POST",
+  });
 }

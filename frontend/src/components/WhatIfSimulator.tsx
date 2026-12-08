@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, RotateCcw, Sliders } from "lucide-react";
 import { simulateProduct } from "../api/client";
+import { formatCurrency } from "../lib/format";
 import type { ProductItem, RiskStatus, SimulateResponse } from "../types/api";
 import { CardSkeleton, ErrorBanner } from "./Skeleton";
 
@@ -54,7 +55,9 @@ function DeltaArrow({ value }: { value: number }) {
 
 export function WhatIfSimulator({ product, isLoading }: Props) {
   const [leadTime, setLeadTime] = useState<number>(7);
+  const [leadTimeStd, setLeadTimeStd] = useState<number>(0);
   const [slIdx, setSlIdx] = useState<number>(1);
+  const [policy, setPolicy] = useState<"COVERAGE" | "EOQ">("EOQ");
   const [simResult, setSimResult] = useState<SimulateResponse | null>(null);
   const [simError, setSimError] = useState<string | null>(null);
   const [simPending, setSimPending] = useState<boolean>(false);
@@ -62,8 +65,11 @@ export function WhatIfSimulator({ product, isLoading }: Props) {
 
   useEffect(() => {
     if (!product) return;
-    setLeadTime(Math.min(30, Math.max(1, product.lead_time_days)));
+    const lEff = product.lead_time_mean ?? product.lead_time_days;
+    setLeadTime(Math.min(30, Math.max(1, Math.round(lEff))));
+    setLeadTimeStd(Math.min(10, Math.max(0, Number((product.lead_time_std ?? 0).toFixed(1)))));
     setSlIdx(nearestServiceIdx(product.abc_class));
+    setPolicy(product.order_policy === "COVERAGE" ? "COVERAGE" : "EOQ");
     setSimResult(null);
     setSimError(null);
   }, [product?.product_id]);
@@ -84,6 +90,8 @@ export function WhatIfSimulator({ product, isLoading }: Props) {
           lead_time_days: leadTime,
           service_level_z: zVal,
           current_stock_override: null,
+          lead_time_std_days: leadTimeStd,
+          order_policy: policy,
         },
         ctrl.signal
       )
@@ -101,7 +109,7 @@ export function WhatIfSimulator({ product, isLoading }: Props) {
     return () => {
       window.clearTimeout(timer);
     };
-  }, [product?.product_id, leadTime, slIdx]);
+  }, [product?.product_id, leadTime, leadTimeStd, slIdx, policy]);
 
   if (isLoading) {
     return <CardSkeleton className="h-80" />;
@@ -116,8 +124,11 @@ export function WhatIfSimulator({ product, isLoading }: Props) {
   }
 
   const handleReset = () => {
-    setLeadTime(Math.min(30, Math.max(1, product.lead_time_days)));
+    const lEff = product.lead_time_mean ?? product.lead_time_days;
+    setLeadTime(Math.min(30, Math.max(1, Math.round(lEff))));
+    setLeadTimeStd(Math.min(10, Math.max(0, Number((product.lead_time_std ?? 0).toFixed(1)))));
     setSlIdx(nearestServiceIdx(product.abc_class));
+    setPolicy(product.order_policy === "COVERAGE" ? "COVERAGE" : "EOQ");
   };
 
   return (
@@ -178,6 +189,42 @@ export function WhatIfSimulator({ product, isLoading }: Props) {
           <div className="mt-1 flex justify-between text-[11px] text-slate-400">
             {SERVICE_LEVELS.map((s) => (
               <span key={s.label}>{s.label}</span>
+            ))}
+          </div>
+        </div>
+        <div>
+          <div className="flex justify-between text-xs font-medium text-slate-700">
+            <label htmlFor="sim-lt-std">Lead-Time Variability σ_L</label>
+            <span>{leadTimeStd.toFixed(1)} days</span>
+          </div>
+          <input
+            id="sim-lt-std"
+            type="range"
+            min={0}
+            max={10}
+            step={0.5}
+            value={leadTimeStd}
+            onChange={(e) => setLeadTimeStd(Number(e.target.value))}
+            className="mt-1.5 w-full accent-blue-600"
+          />
+        </div>
+
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-medium text-slate-700">Order Policy</span>
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+            {(["COVERAGE", "EOQ"] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPolicy(p)}
+                className={`rounded-md px-2.5 py-1 font-medium ${
+                  policy === p
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {p}
+              </button>
             ))}
           </div>
         </div>
@@ -249,6 +296,39 @@ export function WhatIfSimulator({ product, isLoading }: Props) {
               >
                 {simResult.simulated.risk_status}
               </span>
+            </div>
+          </div>
+
+          {/* [P2-FE-04] Cost panel */}
+          <div className="mt-3 rounded-lg bg-slate-50 p-2.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-600">EOQ / Cycle</span>
+              <span className="font-semibold text-slate-900">
+                {simResult.simulated.eoq} units
+                {simResult.simulated.order_cycle_days !== null
+                  ? ` (${simResult.simulated.order_cycle_days}d)`
+                  : ""}
+              </span>
+            </div>
+            <div className="mt-1 flex items-center justify-between">
+              <span className="text-slate-600">Est. Annual Cost</span>
+              <div className="flex items-center gap-1.5">
+                <span className="font-semibold text-slate-900">
+                  {formatCurrency(simResult.simulated.annual_cost_policy)}
+                </span>
+                {simResult.delta.annual_cost_policy !== 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      simResult.delta.annual_cost_policy < 0
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    {simResult.delta.annual_cost_policy > 0 ? "+" : ""}
+                    {formatCurrency(simResult.delta.annual_cost_policy)}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 

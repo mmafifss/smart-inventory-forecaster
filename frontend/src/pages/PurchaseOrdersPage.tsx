@@ -1,0 +1,311 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, Play, RefreshCw, XCircle } from "lucide-react";
+import {
+  cancelPurchaseOrder,
+  fetchPurchaseOrders,
+  receivePurchaseOrder,
+} from "../api/client";
+import { formatCurrency } from "../lib/format";
+import type { PurchaseOrderOut } from "../types/api";
+import { CardSkeleton, ErrorBanner } from "../components/Skeleton";
+
+interface Props {
+  onRunPipeline: () => void;
+  isPipelineRunning: boolean;
+}
+
+export function PurchaseOrdersPage({ onRunPipeline, isPipelineRunning }: Props) {
+  const queryClient = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [receiveTarget, setReceiveTarget] = useState<PurchaseOrderOut | null>(null);
+  const [recvQty, setRecvQty] = useState("");
+  const [recvDate, setRecvDate] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [analyticsStale, setAnalyticsStale] = useState(false);
+
+  const poQuery = useQuery({
+    queryKey: ["purchase-orders", statusFilter, page],
+    queryFn: () =>
+      fetchPurchaseOrders({
+        status: statusFilter || undefined,
+        page,
+        page_size: 15,
+      }),
+  });
+
+  const openReceiveModal = (po: PurchaseOrderOut) => {
+    setReceiveTarget(po);
+    setRecvQty(String(po.quantity_ordered));
+    setRecvDate("");
+    setActionError(null);
+  };
+
+  const handleReceive = async () => {
+    if (!receiveTarget) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      const res = await receivePurchaseOrder(receiveTarget.po_id, {
+        quantity_received: Math.max(0, Number(recvQty) || 0),
+        received_date: recvDate ? recvDate : null,
+      });
+      setReceiveTarget(null);
+      if (res.analytics_stale) setAnalyticsStale(true);
+      queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Failed to receive PO");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleCancel = async (poId: number) => {
+    setActionError(null);
+    try {
+      await cancelPurchaseOrder(poId);
+      queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Failed to cancel PO");
+    }
+  };
+
+  const totalPages = poQuery.data
+    ? Math.max(1, Math.ceil(poQuery.data.total / poQuery.data.page_size))
+    : 1;
+
+  return (
+    <div className="space-y-4">
+      {analyticsStale && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <span>
+            Stock and lead-time observations updated. Re-run the pipeline to refresh recommendations.
+          </span>
+          <button
+            type="button"
+            disabled={isPipelineRunning}
+            onClick={() => {
+              onRunPipeline();
+              setAnalyticsStale(false);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {isPipelineRunning ? "Running..." : "Re-run Pipeline"}
+          </button>
+        </div>
+      )}
+
+      {actionError && <ErrorBanner message={actionError} />}
+
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Purchase Orders</h2>
+            <p className="text-xs text-slate-500">
+              Receive open orders to update stock and empirical supplier lead times
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Filter PO status"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value="">All Statuses</option>
+              <option value="OPEN">OPEN</option>
+              <option value="RECEIVED">RECEIVED</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => poQuery.refetch()}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs hover:bg-slate-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        {poQuery.isLoading ? (
+          <div className="mt-4">
+            <CardSkeleton className="h-64" />
+          </div>
+        ) : poQuery.isError || !poQuery.data ? (
+          <div className="mt-4">
+            <ErrorBanner message="Failed to load purchase orders." onRetry={() => poQuery.refetch()} />
+          </div>
+        ) : poQuery.data.items.length === 0 ? (
+          <div className="mt-6 rounded-lg border border-dashed border-slate-200 py-10 text-center text-sm text-slate-500">
+            No purchase orders found.
+          </div>
+        ) : (
+          <>
+            <div className="mt-4 overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2.5 font-semibold">PO #</th>
+                    <th className="px-3 py-2.5 font-semibold">SKU</th>
+                    <th className="px-3 py-2.5 font-semibold">Status</th>
+                    <th className="px-3 py-2.5 font-semibold">Ordered</th>
+                    <th className="px-3 py-2.5 font-semibold">Expected</th>
+                    <th className="px-3 py-2.5 font-semibold">Received</th>
+                    <th className="px-3 py-2.5 font-semibold text-right">Qty</th>
+                    <th className="px-3 py-2.5 font-semibold text-right">Total Cost</th>
+                    <th className="px-3 py-2.5 font-semibold text-right">LT</th>
+                    <th className="px-3 py-2.5 font-semibold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {poQuery.data.items.map((po) => (
+                    <tr key={po.po_id} className="hover:bg-slate-50">
+                      <td className="px-3 py-2.5 font-mono font-semibold">#{po.po_id}</td>
+                      <td className="px-3 py-2.5">
+                        <div className="font-mono font-semibold text-slate-900">
+                          {po.sku_code}
+                        </div>
+                        <div className="max-w-[180px] truncate text-[11px] text-slate-500">
+                          {po.product_name}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            po.status === "OPEN"
+                              ? "bg-blue-100 text-blue-800"
+                              : po.status === "RECEIVED"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {po.status}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-600">{po.order_date}</td>
+                      <td className="px-3 py-2.5 text-slate-600">{po.expected_date}</td>
+                      <td className="px-3 py-2.5 text-slate-600">{po.received_date ?? "—"}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{po.quantity_ordered}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {formatCurrency(po.quantity_ordered * po.unit_cost)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {po.actual_lead_time_days !== null ? `${po.actual_lead_time_days}d` : "—"}
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        {po.status === "OPEN" && (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openReceiveModal(po)}
+                              className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-700"
+                            >
+                              <Check className="h-3 w-3" />
+                              Receive
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCancel(po.po_id)}
+                              className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              <XCircle className="h-3 w-3" />
+                              Cancel
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-600">
+              <span>Total: {poQuery.data.total} POs</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => setPage(page - 1)}
+                  className="rounded-md border border-slate-300 px-2.5 py-1 disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <span>
+                  Page {poQuery.data.page} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage(page + 1)}
+                  className="rounded-md border border-slate-300 px-2.5 py-1 disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {receiveTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
+            <h3 className="text-sm font-bold text-slate-900">
+              Receive PO #{receiveTarget.po_id} ({receiveTarget.sku_code})
+            </h3>
+            <div className="mt-3 space-y-3 text-xs">
+              <div>
+                <label className="block font-medium text-slate-700">Quantity Received</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={recvQty}
+                  onChange={(e) => setRecvQty(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700">
+                  Received Date (optional, defaults to AS_OF_DATE + 1)
+                </label>
+                <input
+                  type="date"
+                  value={recvDate}
+                  onChange={(e) => setRecvDate(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5"
+                />
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReceiveTarget(null)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={handleReceive}
+                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {actionBusy ? "Saving..." : "Confirm Receive"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

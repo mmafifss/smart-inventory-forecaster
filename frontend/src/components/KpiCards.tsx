@@ -1,16 +1,17 @@
-import { AlertTriangle, Boxes, DollarSign, TrendingUp } from "lucide-react";
-import type { DashboardSummary } from "../types/api";
+import { AlertTriangle, Boxes, ClipboardList, DollarSign, PiggyBank, ShieldAlert, TrendingUp } from "lucide-react";
+import type { DashboardSummary, FeatureFlags } from "../types/api";
 import { formatCurrency, formatNumber } from "../lib/format";
 import { CardSkeleton, ErrorBanner } from "./Skeleton";
 
 interface Props {
   summary?: DashboardSummary;
+  features?: FeatureFlags;
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
 }
 
-export function KpiCards({ summary, isLoading, isError, onRetry }: Props) {
+export function KpiCards({ summary, features, isLoading, isError, onRetry }: Props) {
   if (isLoading) {
     return (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -43,6 +44,7 @@ export function KpiCards({ summary, isLoading, isError, onRetry }: Props) {
   }
 
   return (
+    <>
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <div
         className={`rounded-xl border p-4 shadow-sm ${
@@ -134,5 +136,92 @@ export function KpiCards({ summary, isLoading, isError, onRetry }: Props) {
         </p>
       </div>
     </div>
+
+    {/* [P2-FE-01] Secondary Phase 2 KPI Row + Methods active strip */}
+    <div className="mt-4 space-y-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div
+          className={`rounded-xl border p-4 shadow-sm ${
+            summary.historical_lost_sales_value_90d > 0
+              ? "border-red-200 bg-red-50/40"
+              : "border-slate-200 bg-white"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              Historical Lost Sales (90d)
+            </span>
+            <ShieldAlert
+              className={`h-4 w-4 ${
+                summary.historical_lost_sales_value_90d > 0 ? "text-red-600" : "text-slate-400"
+              }`}
+            />
+          </div>
+          <div
+            className={`mt-2 text-xl font-bold ${
+              summary.historical_lost_sales_value_90d > 0 ? "text-red-700" : "text-slate-900"
+            }`}
+          >
+            {formatCurrency(summary.historical_lost_sales_value_90d)}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            {summary.skus_with_stockout_90d} SKU{summary.skus_with_stockout_90d === 1 ? "" : "s"} had stockouts
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span
+              title="Model-based estimate comparing active order policy against COVERAGE baseline"
+              className="text-xs font-medium uppercase tracking-wide text-slate-600"
+            >
+              Projected Annual Savings (est.)
+            </span>
+            <PiggyBank className="h-4 w-4 text-emerald-600" />
+          </div>
+          <div className="mt-2 text-xl font-bold text-emerald-700">
+            {formatCurrency(summary.projected_annual_savings)}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Ordering + holding cost vs baseline
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              Open Purchase Orders
+            </span>
+            <ClipboardList className="h-4 w-4 text-slate-400" />
+          </div>
+          <div className="mt-2 text-xl font-bold text-slate-900">
+            {formatNumber(summary.open_po_count)} PO{summary.open_po_count === 1 ? "" : "s"}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Value: {formatCurrency(summary.open_po_value)}
+          </p>
+        </div>
+      </div>
+
+      {features && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <span className="font-medium text-slate-500">Methods active:</span>
+          {features.censored_correction && (
+            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700">
+              Demand correction
+            </span>
+          )}
+          {features.lt_variability && (
+            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700">
+              Lead-time variability
+            </span>
+          )}
+          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700">
+            {features.order_policy} policy
+          </span>
+        </div>
+      )}
+    </div>
+    </>
   );
 }

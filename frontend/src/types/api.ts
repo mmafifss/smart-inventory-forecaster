@@ -13,6 +13,13 @@ export interface LastPipelineRun {
   finished_at: string | null;
 }
 
+export interface FeatureFlags {
+  censored_correction: boolean;
+  lt_variability: boolean;
+  po_table: boolean;
+  order_policy: "COVERAGE" | "EOQ";
+}
+
 export interface DashboardSummary {
   as_of_date: string | null;
   total_skus: number;
@@ -26,6 +33,12 @@ export interface DashboardSummary {
   forecast_accuracy_pct: number | null;
   abc_xyz_matrix: AbcXyzCell[];
   last_pipeline_run: LastPipelineRun | null;
+  historical_lost_sales_value_90d: number;
+  skus_with_stockout_90d: number;
+  projected_annual_savings: number;
+  avg_lead_time_cv: number | null;
+  open_po_count: number;
+  open_po_value: number;
 }
 
 export interface ProductItem {
@@ -58,6 +71,24 @@ export interface ProductItem {
   baseline_mape: number | null;
   low_confidence: boolean;
   as_of_date: string | null;
+  order_multiple: number;
+  ordering_cost: number;
+  holding_cost_rate: number;
+  lead_time_mean: number | null;
+  lead_time_std: number | null;
+  lead_time_obs: number | null;
+  ss_method: string | null;
+  eoq: number | null;
+  order_policy: string | null;
+  order_cycle_days: number | null;
+  annual_cost_policy: number | null;
+  annual_cost_baseline: number | null;
+  censored_days_90d: number | null;
+  censored_pct_90d: number | null;
+  lost_units_90d: number | null;
+  lost_revenue_90d: number | null;
+  demand_corrected: boolean;
+  long_stockout: boolean;
 }
 
 export interface ProductsResponse {
@@ -96,6 +127,8 @@ export interface SimulateRequest {
   lead_time_days: number;
   service_level_z: number;
   current_stock_override: number | null;
+  lead_time_std_days?: number | null;
+  order_policy?: "COVERAGE" | "EOQ" | null;
 }
 
 export interface SimulationMetrics {
@@ -105,6 +138,9 @@ export interface SimulationMetrics {
   risk_status: RiskStatus;
   days_until_stockout: number | null;
   demand_lead_time: number;
+  eoq: number;
+  order_cycle_days: number | null;
+  annual_cost_policy: number;
 }
 
 export interface SimulateResponse {
@@ -117,7 +153,99 @@ export interface SimulateResponse {
     risk_status: string;
     days_until_stockout: number | null;
     demand_lead_time: number;
+    eoq: number;
+    order_cycle_days: number | null;
+    annual_cost_policy: number;
   };
+}
+
+export interface DemandAdjustmentPoint {
+  date: string;
+  qty_raw: number;
+  qty_adjusted: number;
+  censored: boolean;
+  end_stock: number | null;
+}
+
+export interface LeadTimeHistoryItem {
+  po_id: number;
+  order_date: string;
+  received_date: string;
+  actual_lead_time_days: number;
+}
+
+export interface LeadTimeHistogramBin {
+  days: number;
+  count: number;
+}
+
+export interface ProductLeadTimeResponse {
+  configured_lead_time: number;
+  lead_time_mean: number;
+  lead_time_std: number;
+  observations: number;
+  history: LeadTimeHistoryItem[];
+  histogram: LeadTimeHistogramBin[];
+}
+
+export interface PlannedItemOut {
+  product_id: number;
+  sku_code: string;
+  product_name: string;
+  category: string;
+  abc_class: string | null;
+  xyz_class: string | null;
+  current_stock: number;
+  on_order_qty: number;
+  reorder_point: number;
+  recommended_order_qty: number;
+  unit_cost: number;
+  min_order_qty: number;
+  order_multiple: number;
+  lead_time_days: number;
+  risk_status: RiskStatus;
+  days_until_stockout: number | null;
+  approved_qty: number | null;
+  is_partial: boolean | null;
+  approved_cost: number | null;
+}
+
+export interface PlanResponse {
+  approved: PlannedItemOut[];
+  deferred: PlannedItemOut[];
+  budget: number;
+  budget_used: number;
+  budget_remaining: number;
+  residual_risk: {
+    critical_deferred_count: number;
+    estimated_lost_sales_value: number;
+  };
+}
+
+export interface PurchaseOrderOut {
+  po_id: number;
+  product_id: number;
+  sku_code: string | null;
+  product_name: string | null;
+  order_date: string;
+  expected_date: string;
+  received_date: string | null;
+  quantity_ordered: number;
+  quantity_received: number;
+  unit_cost: number;
+  status: "OPEN" | "RECEIVED" | "CANCELLED";
+  actual_lead_time_days: number | null;
+}
+
+export interface PurchaseOrderListResponse {
+  items: PurchaseOrderOut[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface PurchaseOrderReceiveResponse extends PurchaseOrderOut {
+  analytics_stale: boolean;
 }
 
 export interface PipelineTriggerResponse {

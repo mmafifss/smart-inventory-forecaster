@@ -4,13 +4,18 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import type { ProductForecastResponse, ProductItem } from "../types/api";
+import type {
+  DemandAdjustmentPoint,
+  ProductForecastResponse,
+  ProductItem,
+} from "../types/api";
 import { CardSkeleton, ErrorBanner } from "./Skeleton";
 
 interface Props {
@@ -18,18 +23,22 @@ interface Props {
   selectedProductId: number | null;
   onSelectProduct: (productId: number) => void;
   forecastData?: ProductForecastResponse;
+  adjustmentData?: DemandAdjustmentPoint[];
+  showAdjustmentTab: boolean;
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
 }
 
-type ChartTab = "demand" | "stock";
+type ChartTab = "demand" | "stock" | "adjustment";
 
 export function ForecastChart({
   products,
   selectedProductId,
   onSelectProduct,
   forecastData,
+  adjustmentData,
+  showAdjustmentTab,
   isLoading,
   isError,
   onRetry,
@@ -75,6 +84,22 @@ export function ForecastChart({
       projected_stock: pt.projected_stock,
     }));
   }, [forecastData]);
+
+  const adjustmentSeries = useMemo(() => {
+    if (!adjustmentData) return [];
+    return adjustmentData.map((pt) => ({
+      date: pt.date.slice(5),
+      qty_raw: pt.qty_raw,
+      qty_adjusted: pt.qty_adjusted,
+      censored: pt.censored,
+      end_stock: pt.end_stock,
+    }));
+  }, [adjustmentData]);
+
+  const censoredDates = useMemo(
+    () => adjustmentSeries.filter((d) => d.censored).map((d) => d.date),
+    [adjustmentSeries]
+  );
 
   if (isLoading) {
     return <CardSkeleton className="h-[420px]" />;
@@ -152,6 +177,19 @@ export function ForecastChart({
             >
               Projected Stock
             </button>
+            {showAdjustmentTab && (
+              <button
+                type="button"
+                onClick={() => setTab("adjustment")}
+                className={`rounded-md px-2.5 py-1 font-medium ${
+                  tab === "adjustment"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Demand Adjustment
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -207,7 +245,7 @@ export function ForecastChart({
               />
             </ComposedChart>
           </ResponsiveContainer>
-        ) : (
+        ) : tab === "stock" ? (
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={stockSeries} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -246,6 +284,49 @@ export function ForecastChart({
                   label={{ value: `L=${prod.lead_time_days}d`, position: "top", fontSize: 11, fill: "#475569" }}
                 />
               )}
+            </ComposedChart>
+          </ResponsiveContainer>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={adjustmentSeries} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={20} />
+              <YAxis tick={{ fontSize: 11 }} />
+              <Tooltip
+                formatter={(val, name) => [val, name]}
+                labelFormatter={(label) => {
+                  const pt = adjustmentSeries.find((p) => p.date === label);
+                  return pt
+                    ? `${label} · End Stock: ${pt.end_stock ?? "N/A"}${pt.censored ? " (Stockout)" : ""}`
+                    : String(label);
+                }}
+              />
+              {censoredDates.map((d) => (
+                <ReferenceArea
+                  key={d}
+                  x1={d}
+                  x2={d}
+                  fill="#ef4444"
+                  fillOpacity={0.18}
+                  strokeOpacity={0}
+                />
+              ))}
+              <Line
+                type="monotone"
+                dataKey="qty_raw"
+                name="Observed Sales (Raw)"
+                stroke="#64748b"
+                strokeWidth={1.5}
+                dot={false}
+              />
+              <Line
+                type="monotone"
+                dataKey="qty_adjusted"
+                name="Corrected Demand"
+                stroke="#dc2626"
+                strokeWidth={2}
+                dot={false}
+              />
             </ComposedChart>
           </ResponsiveContainer>
         )}

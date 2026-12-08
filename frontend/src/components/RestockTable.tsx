@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpDown, Download, Play, Search } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, Calculator, Download, Play, Search } from "lucide-react";
 import { fetchProducts } from "../api/client";
 import { buildPurchaseOrderCsv, formatNumber } from "../lib/format";
 import type { ProductItem, ProductsResponse, RiskStatus } from "../types/api";
@@ -27,6 +27,7 @@ interface Props {
   onSelectProduct: (productId: number) => void;
   onRunPipeline: () => void;
   isPipelineRunning: boolean;
+  onOpenPlanner: () => void;
 }
 
 function statusBadge(status: RiskStatus | null) {
@@ -64,8 +65,19 @@ export function RestockTable({
   onSelectProduct,
   onRunPipeline,
   isPipelineRunning,
+  onOpenPlanner,
 }: Props) {
   const [exporting, setExporting] = useState(false);
+  const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
+
+  const toggleChecked = (pid: number) => {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(pid)) next.delete(pid);
+      else next.add(pid);
+      return next;
+    });
+  };
 
   const handleExportCsv = async () => {
     setExporting(true);
@@ -133,6 +145,15 @@ export function RestockTable({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenPlanner}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+          >
+            <Calculator className="h-3.5 w-3.5" />
+            Plan with budget
+          </button>
+
           <button
             type="button"
             onClick={handleExportCsv}
@@ -214,6 +235,9 @@ export function RestockTable({
             <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
               <thead className="bg-slate-50 text-slate-600">
                 <tr>
+                  <th className="px-2 py-2.5">
+                    <span className="sr-only">Select</span>
+                  </th>
                   <th className="px-3 py-2.5">{renderSortHeader("SKU", "sku_code")}</th>
                   <th className="px-3 py-2.5 font-semibold">Name</th>
                   <th className="px-3 py-2.5">{renderSortHeader("Status", "risk_status")}</th>
@@ -221,6 +245,9 @@ export function RestockTable({
                   <th className="px-3 py-2.5 font-semibold text-right">Stock</th>
                   <th className="px-3 py-2.5 font-semibold text-right">On Order</th>
                   <th className="px-3 py-2.5 font-semibold text-right">ROP</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">EOQ</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Pack</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">LT (μ±σ)</th>
                   <th className="px-3 py-2.5 text-right">
                     {renderSortHeader("Days to Stockout", "days_until_stockout")}
                   </th>
@@ -232,6 +259,10 @@ export function RestockTable({
               <tbody className="divide-y divide-slate-100">
                 {data.items.map((item) => {
                   const isSelected = item.product_id === selectedProductId;
+                  const flags: string[] = [];
+                  if (item.demand_corrected) flags.push("Demand corrected");
+                  if (item.long_stockout) flags.push("Long stockout (>14d)");
+                  if (item.low_confidence) flags.push("Low confidence");
                   return (
                     <tr
                       key={item.product_id}
@@ -240,10 +271,29 @@ export function RestockTable({
                         isSelected ? "bg-blue-50/70" : "hover:bg-slate-50"
                       }`}
                     >
-                      <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-slate-900">
-                        {item.sku_code}
+                      <td
+                        className="px-2 py-2.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${item.sku_code}`}
+                          checked={checkedIds.has(item.product_id)}
+                          onChange={() => toggleChecked(item.product_id)}
+                          className="rounded border-slate-300 accent-blue-600"
+                        />
                       </td>
-                      <td className="max-w-[200px] truncate px-3 py-2.5 text-slate-700">
+                      <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-slate-900">
+                        <div className="flex items-center gap-1.5">
+                          <span>{item.sku_code}</span>
+                          {flags.length > 0 && (
+                            <span title={flags.join(" · ")}>
+                              <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="max-w-[180px] truncate px-3 py-2.5 text-slate-700">
                         {item.product_name}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">
@@ -267,6 +317,17 @@ export function RestockTable({
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
                         {formatNumber(item.reorder_point)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">
+                        {formatNumber(item.eoq)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">
+                        {item.order_multiple}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">
+                        {item.lead_time_mean !== null
+                          ? `${item.lead_time_mean.toFixed(1)}±${(item.lead_time_std ?? 0).toFixed(1)}`
+                          : `${item.lead_time_days}d`}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
                         {item.days_until_stockout === null ? "60+" : item.days_until_stockout}
