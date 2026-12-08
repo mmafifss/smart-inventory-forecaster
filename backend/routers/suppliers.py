@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import (
     SupplierCreateRequest,
@@ -23,6 +24,7 @@ scorecard_router = APIRouter(prefix="/api/suppliers", tags=["suppliers"])
 def list_suppliers(
     include_inactive: bool = False,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
 ) -> list[SupplierOut]:
     where_sql = "" if include_inactive else "WHERE s.is_active = TRUE"
     rows = db.execute(
@@ -60,6 +62,7 @@ def list_suppliers(
 def create_supplier(
     payload: SupplierCreateRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> SupplierOut:
     code = payload.supplier_code.strip().upper()
     name = payload.supplier_name.strip()
@@ -107,6 +110,7 @@ def update_supplier(
     supplier_id: int,
     payload: SupplierUpdateRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> SupplierOut:
     existing = db.execute(
         text("SELECT * FROM suppliers WHERE supplier_id = :sid FOR UPDATE"),
@@ -166,7 +170,11 @@ def update_supplier(
 
 
 @router.delete("/{supplier_id}", response_model=SupplierOut)
-def delete_supplier(supplier_id: int, db: Session = Depends(get_db)) -> SupplierOut:
+def delete_supplier(
+    supplier_id: int,
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+) -> SupplierOut:
     existing = db.execute(
         text("SELECT * FROM suppliers WHERE supplier_id = :sid FOR UPDATE"),
         {"sid": supplier_id},
@@ -211,7 +219,10 @@ def delete_supplier(supplier_id: int, db: Session = Depends(get_db)) -> Supplier
 
 
 @scorecard_router.get("/scorecard", response_model=list[SupplierScorecardItem])
-def get_supplier_scorecard(db: Session = Depends(get_db)) -> list[SupplierScorecardItem]:
+def get_supplier_scorecard(
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> list[SupplierScorecardItem]:
     """[P4-SUP-01] Compute empirical OTIF, on-time, in-full, delay, and spend per supplier."""
     rows = db.execute(
         text(

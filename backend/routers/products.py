@@ -13,6 +13,7 @@ from analytics_engine import config as ae_config
 from analytics_engine.censoring import correct_censored
 from analytics_engine.inventory_math import compute_all
 from analytics_engine.preprocessing import preprocess_sku
+from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import (
     DemandAdjustmentPoint,
@@ -120,6 +121,7 @@ def list_products(
     ] | None = None,
     sort_dir: Literal["asc", "desc"] = "asc",
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
 ) -> ProductsResponse:
     """List products joined with inventory analytics, with filtering, sorting, and pagination."""
     clauses: list[str] = []
@@ -225,7 +227,10 @@ def list_products(
 
 
 @router.get("/categories", response_model=list[str])
-def list_categories(db: Session = Depends(get_db)) -> list[str]:
+def list_categories(
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> list[str]:
     """Return sorted distinct active product categories."""
     rows = db.execute(
         text("SELECT DISTINCT category FROM products WHERE is_active = TRUE ORDER BY category ASC")
@@ -234,7 +239,11 @@ def list_categories(db: Session = Depends(get_db)) -> list[str]:
 
 
 @router.get("/{product_id}/forecast", response_model=ProductForecastResponse)
-def get_product_forecast(product_id: int, db: Session = Depends(get_db)) -> ProductForecastResponse:
+def get_product_forecast(
+    product_id: int,
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> ProductForecastResponse:
     """Return product metadata/analytics, 60-day historical sales, 60-day forecast, and stock projection."""
     row = db.execute(
         text(
@@ -341,6 +350,7 @@ def simulate_product_inventory(
     product_id: int,
     payload: SimulateRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
 ) -> SimulateResponse:
     """Run What-If inventory simulation using analytics_engine.inventory_math (read-only)."""
     row = db.execute(
@@ -474,7 +484,11 @@ def simulate_product_inventory(
 
 
 @router.get("/{product_id}/demand-adjustment", response_model=list[DemandAdjustmentPoint])
-def get_demand_adjustment(product_id: int, db: Session = Depends(get_db)) -> list[DemandAdjustmentPoint]:
+def get_demand_adjustment(
+    product_id: int,
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> list[DemandAdjustmentPoint]:
     """[P2] Return last 90 days of raw vs stockout-adjusted daily demand."""
     import pandas as pd
 
@@ -531,7 +545,11 @@ def get_demand_adjustment(product_id: int, db: Session = Depends(get_db)) -> lis
 
 
 @router.get("/{product_id}/lead-time", response_model=ProductLeadTimeResponse)
-def get_product_lead_time(product_id: int, db: Session = Depends(get_db)) -> ProductLeadTimeResponse:
+def get_product_lead_time(
+    product_id: int,
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> ProductLeadTimeResponse:
     """[P2] Return configured vs empirical lead-time stats, PO history, and histogram."""
     row = db.execute(
         text(

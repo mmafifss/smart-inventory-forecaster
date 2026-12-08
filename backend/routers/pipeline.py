@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import (
     PipelineAccuracyItem,
@@ -21,7 +22,10 @@ router = APIRouter(prefix="/api/pipeline", tags=["pipeline"])
 
 
 @router.post("/run", status_code=202, response_model=PipelineTriggerResponse)
-def trigger_pipeline_run(db: Session = Depends(get_db)) -> PipelineTriggerResponse:
+def trigger_pipeline_run(
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+) -> PipelineTriggerResponse:
     """Trigger the analytics pipeline in a background subprocess; 409 if already running."""
     running = db.execute(
         text("SELECT run_id FROM pipeline_runs WHERE status = 'RUNNING' LIMIT 1")
@@ -49,6 +53,7 @@ def list_pipeline_runs(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
 ) -> PipelineRunListResponse:
     """[P3-OPS-01] Return paginated pipeline run history, newest first."""
     total = int(db.execute(text("SELECT COUNT(*) FROM pipeline_runs")).scalar_one())
@@ -75,7 +80,10 @@ def list_pipeline_runs(
 
 
 @router.get("/runs/latest", response_model=PipelineRunResponse)
-def get_latest_pipeline_run(db: Session = Depends(get_db)) -> PipelineRunResponse:
+def get_latest_pipeline_run(
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> PipelineRunResponse:
     """Return the most recent pipeline_runs record."""
     row = db.execute(
         text(
@@ -95,7 +103,11 @@ def get_latest_pipeline_run(db: Session = Depends(get_db)) -> PipelineRunRespons
 
 
 @router.get("/runs/{run_id}", response_model=PipelineRunResponse)
-def get_pipeline_run(run_id: int, db: Session = Depends(get_db)) -> PipelineRunResponse:
+def get_pipeline_run(
+    run_id: int,
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> PipelineRunResponse:
     """Return a specific pipeline_runs record by run_id."""
     row = db.execute(
         text(
@@ -115,7 +127,10 @@ def get_pipeline_run(run_id: int, db: Session = Depends(get_db)) -> PipelineRunR
 
 
 @router.get("/accuracy", response_model=list[PipelineAccuracyItem])
-def get_pipeline_accuracy(db: Session = Depends(get_db)) -> list[PipelineAccuracyItem]:
+def get_pipeline_accuracy(
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> list[PipelineAccuracyItem]:
     """Return per-SKU forecast accuracy metrics."""
     rows = db.execute(
         text(

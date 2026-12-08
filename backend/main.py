@@ -4,19 +4,35 @@ from __future__ import annotations
 
 import os
 
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
+from analytics_engine import config as ae_config
 from analytics_engine.settings_loader import load_runtime_settings
-from backend.database import get_db
-from backend.routers import dashboard, imports, master, pipeline, products, purchase_orders, settings, suppliers
+from backend.auth import ensure_default_users
+from backend.database import SessionLocal, get_db
+from backend.routers import auth, dashboard, imports, master, pipeline, products, purchase_orders, settings, suppliers
 from backend.schemas import HealthResponse
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    try:
+        with SessionLocal() as db:
+            ensure_default_users(db)
+    except Exception:
+        pass
+    yield
+
 
 app = FastAPI(
     title="Smart Demand & Inventory Forecasting Engine (SDIFE) API",
     version="2.0.0",
     docs_url="/docs",
+    lifespan=lifespan,
 )
 
 _cors_raw = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:3000")
@@ -46,9 +62,12 @@ def get_feature_flags(db: Session = Depends(get_db)) -> dict:
         "order_policy": str(s["order_policy"]),
         "currency_code": str(s["currency_code"]),
         "default_locale": str(s["default_locale"]),
+        "auth_enabled": bool(ae_config.ENABLE_AUTH),
     }
 
 
+app.include_router(auth.router)
+app.include_router(auth.admin_router)
 app.include_router(dashboard.router)
 app.include_router(products.router)
 app.include_router(pipeline.router)

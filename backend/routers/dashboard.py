@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import AbcXyzCell, DashboardSummary, LastPipelineRun
 
@@ -15,7 +16,10 @@ ALL_CELLS = [f"{a}{x}" for a in ("A", "B", "C") for x in ("X", "Y", "Z")]
 
 
 @router.get("/summary", response_model=DashboardSummary)
-def get_dashboard_summary(db: Session = Depends(get_db)) -> DashboardSummary:
+def get_dashboard_summary(
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> DashboardSummary:
     """Return top-level KPIs, 9-cell ABC-XYZ matrix, and latest pipeline run."""
     total_skus = int(db.execute(text("SELECT COUNT(*) FROM products WHERE is_active = TRUE")).scalar_one())
 

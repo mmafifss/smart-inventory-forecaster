@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import ImportErrorItem, ImportSummaryResponse
 
@@ -56,7 +57,10 @@ def _parse_bool(raw: str | None) -> bool:
 
 
 @router.get("/templates/{kind}")
-def download_template(kind: Literal["products", "daily_sales"]) -> Response:
+def download_template(
+    kind: Literal["products", "daily_sales"],
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> Response:
     content = PRODUCTS_TEMPLATE if kind == "products" else SALES_TEMPLATE
     return Response(
         content=content,
@@ -70,6 +74,7 @@ async def import_products_csv(
     file: UploadFile = File(...),
     dry_run: bool = False,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ):
     raw_bytes = await file.read()
     rows = _decode_csv(raw_bytes, MAX_PRODUCTS_BYTES)
@@ -263,6 +268,7 @@ async def import_daily_sales_csv(
     file: UploadFile = File(...),
     dry_run: bool = False,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ):
     raw_bytes = await file.read()
     rows = _decode_csv(raw_bytes, MAX_SALES_BYTES)

@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.routers.products import _row_to_product_item
 from backend.schemas import (
@@ -27,6 +28,7 @@ router = APIRouter(prefix="/api/master", tags=["master-data"])
 def list_master_categories(
     include_inactive: bool = False,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
 ) -> list[CategoryOut]:
     where_sql = "" if include_inactive else "WHERE c.is_active = TRUE"
     rows = db.execute(
@@ -60,6 +62,7 @@ def list_master_categories(
 def create_category(
     payload: CategoryCreateRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> CategoryOut:
     code = payload.code.strip().upper()
     name = payload.name.strip()
@@ -97,6 +100,7 @@ def update_category(
     category_id: int,
     payload: CategoryUpdateRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> CategoryOut:
     existing = db.execute(
         text("SELECT * FROM categories WHERE category_id = :cid FOR UPDATE"),
@@ -151,7 +155,11 @@ def update_category(
 
 
 @router.delete("/categories/{category_id}", response_model=CategoryOut)
-def delete_category(category_id: int, db: Session = Depends(get_db)) -> CategoryOut:
+def delete_category(
+    category_id: int,
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+) -> CategoryOut:
     existing = db.execute(
         text("SELECT * FROM categories WHERE category_id = :cid FOR UPDATE"),
         {"cid": category_id},
@@ -231,6 +239,7 @@ def _fetch_product_item(db: Session, product_id: int) -> ProductItem:
 def create_master_product(
     payload: MasterProductCreateRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> MasterProductResponse:
     cat = db.execute(
         text("SELECT category_id, name FROM categories WHERE category_id = :cid AND is_active = TRUE"),
@@ -297,6 +306,7 @@ def update_master_product(
     product_id: int,
     payload: MasterProductUpdateRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> MasterProductResponse:
     existing = db.execute(
         text("SELECT * FROM products WHERE product_id = :pid FOR UPDATE"),
@@ -370,6 +380,7 @@ def toggle_product_status(
     product_id: int,
     payload: MasterProductStatusRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> MasterProductResponse:
     res = db.execute(
         text("UPDATE products SET is_active = :active WHERE product_id = :pid RETURNING product_id"),

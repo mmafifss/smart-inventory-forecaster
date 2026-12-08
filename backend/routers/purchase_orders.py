@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from analytics_engine.planner import plan as run_pr_plan
+from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import (
     PlanRequest,
@@ -50,6 +51,7 @@ def _row_to_po(r: dict) -> PurchaseOrderOut:
 def create_purchase_orders(
     payload: PurchaseOrderCreateRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> list[PurchaseOrderOut]:
     """Create OPEN purchase orders atomically after validating MOQ and order_multiple."""
     as_of = db.execute(text("SELECT MAX(sale_date) FROM daily_sales")).scalar_one()
@@ -142,6 +144,7 @@ def list_purchase_orders(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=200),
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
 ) -> PurchaseOrderListResponse:
     """List purchase orders with optional status/product/supplier filters and pagination."""
     clauses: list[str] = []
@@ -198,6 +201,7 @@ def receive_purchase_order(
     po_id: int,
     payload: PurchaseOrderReceiveRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> PurchaseOrderReceiveResponse:
     """Mark an OPEN PO as RECEIVED, increment stock, and upsert snapshot atomically."""
     po = db.execute(
@@ -283,7 +287,11 @@ def receive_purchase_order(
 
 
 @router.post("/{po_id}/cancel", response_model=PurchaseOrderOut)
-def cancel_purchase_order(po_id: int, db: Session = Depends(get_db)) -> PurchaseOrderOut:
+def cancel_purchase_order(
+    po_id: int,
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+) -> PurchaseOrderOut:
     """Cancel an OPEN purchase order (409 if not OPEN)."""
     po = db.execute(
         text(
@@ -330,6 +338,7 @@ def cancel_purchase_order(po_id: int, db: Session = Depends(get_db)) -> Purchase
 def plan_purchase_requisition(
     payload: PlanRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
 ) -> PlanResponse:
     """[P2-AN-04] Budget-constrained PR planner (read-only)."""
     rows = db.execute(

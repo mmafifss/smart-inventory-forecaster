@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from analytics_engine.settings_loader import DEFAULT_SETTINGS
+from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import SettingItemOut, SettingsUpdateRequest, SettingsUpdateResponse
 
@@ -43,7 +44,10 @@ def _fetch_all_settings(db: Session) -> list[SettingItemOut]:
 
 
 @router.get("", response_model=list[SettingItemOut])
-def get_settings(db: Session = Depends(get_db)) -> list[SettingItemOut]:
+def get_settings(
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> list[SettingItemOut]:
     return _fetch_all_settings(db)
 
 
@@ -51,6 +55,7 @@ def get_settings(db: Session = Depends(get_db)) -> list[SettingItemOut]:
 def update_settings(
     payload: SettingsUpdateRequest,
     db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("ADMIN")),
 ) -> SettingsUpdateResponse:
     incoming = payload.settings
     if not incoming:
@@ -152,7 +157,10 @@ def update_settings(
 
 
 @router.post("/reset", response_model=SettingsUpdateResponse)
-def reset_settings(db: Session = Depends(get_db)) -> SettingsUpdateResponse:
+def reset_settings(
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("ADMIN")),
+) -> SettingsUpdateResponse:
     for k, meta in DEFAULT_SETTINGS.items():
         db.execute(
             text(
