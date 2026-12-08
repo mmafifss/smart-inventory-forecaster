@@ -42,6 +42,10 @@ test("SDIFE core flows: dashboard, theme, i18n, navigation, and alerts", async (
   await expect(page.getByText("WH-CTR")).toBeVisible();
   await page.getByRole("button", { name: "Sourcing" }).click();
   await expect(page.getByText("Add / Update Offer")).toBeVisible();
+  await page.getByRole("button", { name: "CSV Import" }).click();
+  await expect(page.getByRole("button", { name: "Smart Import Wizard" })).toBeVisible();
+  await page.getByRole("button", { name: "Data Health" }).click();
+  await expect(page.getByText("Store & Warehouse Closure Calendar")).toBeVisible();
 
   // Navigate to Transfers & Expiry -> FEFO Batch Expiry & Consume modal
   await page.getByRole("button", { name: "Transfers & Expiry" }).click();
