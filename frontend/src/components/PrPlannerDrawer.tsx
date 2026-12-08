@@ -16,6 +16,7 @@ interface Props {
 export function PrPlannerDrawer({ open, currencyCode = "USD", onClose, onCreatedPos }: Props) {
   const { t, locale } = useI18n();
   const [budgetStr, setBudgetStr] = useState("50000");
+  const [strategy, setStrategy] = useState<"GREEDY" | "VALUE_PER_DOLLAR">("GREEDY");
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +30,7 @@ export function PrPlannerDrawer({ open, currencyCode = "USD", onClose, onCreated
     setLoading(true);
     setError(null);
     try {
-      const res = await planPurchaseRequisition(budget);
+      const res = await planPurchaseRequisition(budget, strategy);
       setPlan(res);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to compute plan");
@@ -117,6 +118,23 @@ export function PrPlannerDrawer({ open, currencyCode = "USD", onClose, onCreated
                 onChange={(e) => setBudgetStr(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
+            </div>
+            <div>
+              <label
+                htmlFor="pr-strategy-select"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                {t("planner.strategy")}
+              </label>
+              <select
+                id="pr-strategy-select"
+                value={strategy}
+                onChange={(e) => setStrategy(e.target.value as "GREEDY" | "VALUE_PER_DOLLAR")}
+                className="mt-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="GREEDY">{t("planner.greedy")}</option>
+                <option value="VALUE_PER_DOLLAR">{t("planner.valuePerDollar")}</option>
+              </select>
             </div>
             <button
               type="button"

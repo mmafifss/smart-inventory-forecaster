@@ -2,10 +2,12 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Play, RefreshCw, XCircle } from "lucide-react";
 import {
+  approvePurchaseOrder,
   cancelPurchaseOrder,
   fetchPurchaseOrders,
   fetchSuppliers,
   receivePurchaseOrder,
+  rejectPurchaseOrder,
 } from "../api/client";
 import { useI18n } from "../i18n";
 import { useAuth } from "../lib/auth";
@@ -21,7 +23,7 @@ interface Props {
 
 export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipelineRunning }: Props) {
   const { t, locale } = useI18n();
-  const { canWrite } = useAuth();
+  const { canWrite, isAdmin } = useAuth();
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("");
@@ -93,6 +95,29 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
     }
   };
 
+  const handleApprove = async (poId: number) => {
+    setActionError(null);
+    try {
+      await approvePurchaseOrder(poId);
+      queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Failed to approve PO");
+    }
+  };
+
+  const handleReject = async (poId: number) => {
+    const reason = window.prompt("Rejection reason (optional):") ?? undefined;
+    setActionError(null);
+    try {
+      await rejectPurchaseOrder(poId, reason);
+      queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Failed to reject PO");
+    }
+  };
+
   const totalPages = poQuery.data
     ? Math.max(1, Math.ceil(poQuery.data.total / poQuery.data.page_size))
     : 1;
@@ -138,9 +163,11 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="">{t("table.allStatuses")}</option>
+              <option value="PENDING_APPROVAL">PENDING_APPROVAL</option>
               <option value="OPEN">OPEN</option>
               <option value="RECEIVED">RECEIVED</option>
               <option value="CANCELLED">CANCELLED</option>
+              <option value="REJECTED">REJECTED</option>
             </select>
             <select
               aria-label="Filter by supplier"
@@ -216,7 +243,9 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
                       <td className="px-3 py-2.5">
                         <span
                           className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                            po.status === "OPEN"
+                            po.status === "PENDING_APPROVAL"
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                              : po.status === "OPEN"
                               ? "bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
                               : po.status === "RECEIVED"
                               ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
@@ -237,6 +266,26 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
                         {po.actual_lead_time_days !== null ? `${po.actual_lead_time_days}d` : "—"}
                       </td>
                       <td className="px-3 py-2.5 text-right">
+                        {po.status === "PENDING_APPROVAL" && isAdmin && (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleApprove(po.po_id)}
+                              className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-700"
+                            >
+                              <Check className="h-3 w-3" />
+                              {t("po.approve")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleReject(po.po_id)}
+                              className="inline-flex items-center gap-1 rounded border border-red-300 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
+                            >
+                              <XCircle className="h-3 w-3" />
+                              {t("po.reject")}
+                            </button>
+                          </div>
+                        )}
                         {po.status === "OPEN" && canWrite && (
                           <div className="inline-flex items-center gap-1.5">
                             <button
