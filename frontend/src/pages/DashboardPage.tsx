@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart3, Bell, LogOut, Monitor, Moon, Sun } from "lucide-react";
 import { useI18n } from "../i18n";
@@ -25,13 +25,27 @@ import { KpiCards } from "../components/KpiCards";
 import { LeadTimePanel } from "../components/LeadTimePanel";
 import { PrPlannerDrawer } from "../components/PrPlannerDrawer";
 import { RestockTable } from "../components/RestockTable";
+import { CardSkeleton } from "../components/Skeleton";
 import { WhatIfSimulator } from "../components/WhatIfSimulator";
-import { InventoryOpsPage } from "./InventoryOpsPage";
-import { MasterDataPage } from "./MasterDataPage";
-import { PipelinePage } from "./PipelinePage";
-import { PurchaseOrdersPage } from "./PurchaseOrdersPage";
-import { ReportsPage } from "./ReportsPage";
-import { SettingsPage } from "./SettingsPage";
+
+const InventoryOpsPage = lazy(() =>
+  import("./InventoryOpsPage").then((m) => ({ default: m.InventoryOpsPage }))
+);
+const MasterDataPage = lazy(() =>
+  import("./MasterDataPage").then((m) => ({ default: m.MasterDataPage }))
+);
+const PipelinePage = lazy(() =>
+  import("./PipelinePage").then((m) => ({ default: m.PipelinePage }))
+);
+const PurchaseOrdersPage = lazy(() =>
+  import("./PurchaseOrdersPage").then((m) => ({ default: m.PurchaseOrdersPage }))
+);
+const ReportsPage = lazy(() =>
+  import("./ReportsPage").then((m) => ({ default: m.ReportsPage }))
+);
+const SettingsPage = lazy(() =>
+  import("./SettingsPage").then((m) => ({ default: m.SettingsPage }))
+);
 
 type ActiveView = "dashboard" | "purchase-orders" | "inventory-ops" | "master-data" | "pipeline" | "reports" | "settings";
 
@@ -424,24 +438,36 @@ export function DashboardPage() {
         )}
 
         {activeView === "purchase-orders" ? (
-          <PurchaseOrdersPage
-            currencyCode={currencyCode}
-            onRunPipeline={handleRunPipeline}
-            isPipelineRunning={activeRunId !== null}
-          />
+          <Suspense fallback={<CardSkeleton className="h-64" />}>
+            <PurchaseOrdersPage
+              currencyCode={currencyCode}
+              onRunPipeline={handleRunPipeline}
+              isPipelineRunning={activeRunId !== null}
+            />
+          </Suspense>
         ) : activeView === "inventory-ops" ? (
-          <InventoryOpsPage currencyCode={currencyCode} />
+          <Suspense fallback={<CardSkeleton className="h-64" />}>
+            <InventoryOpsPage currencyCode={currencyCode} />
+          </Suspense>
         ) : activeView === "master-data" ? (
-          <MasterDataPage currencyCode={currencyCode} />
+          <Suspense fallback={<CardSkeleton className="h-64" />}>
+            <MasterDataPage currencyCode={currencyCode} />
+          </Suspense>
         ) : activeView === "pipeline" ? (
-          <PipelinePage />
+          <Suspense fallback={<CardSkeleton className="h-64" />}>
+            <PipelinePage />
+          </Suspense>
         ) : activeView === "reports" ? (
-          <ReportsPage />
+          <Suspense fallback={<CardSkeleton className="h-64" />}>
+            <ReportsPage />
+          </Suspense>
         ) : activeView === "settings" ? (
-          <SettingsPage
-            onRunPipeline={handleRunPipeline}
-            isPipelineRunning={activeRunId !== null}
-          />
+          <Suspense fallback={<CardSkeleton className="h-64" />}>
+            <SettingsPage
+              onRunPipeline={handleRunPipeline}
+              isPipelineRunning={activeRunId !== null}
+            />
+          </Suspense>
         ) : (
           <>
             <KpiCards
