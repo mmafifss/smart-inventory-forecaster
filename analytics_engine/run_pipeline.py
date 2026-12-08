@@ -1,0 +1,432 @@
+"""[AN-06][AN-07] End-to-end analytics pipeline orchestrator."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import logging
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from sqlalchemy import create_engine, text
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from analytics_engine.config import (
+    DATABASE_URL,
+    FORECAST_HORIZON_DAYS,
+    HISTORY_DAYS,
+    STATS_WINDOW_DAYS,
+)
+from analytics_engine.forecaster import ForecastResult, forecast_sku
+from analytics_engine.inventory_math import compute_all
+from analytics_engine.preprocessing import preprocess_sku
+from analytics_engine.segmentation import segment_skus
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("sdife.pipeline")
+
+ADVISORY_LOCK_ID = 727001
+
+
+class PipelineAlreadyRunningError(RuntimeError):
+    """Raised when Postgres advisory lock cannot be acquired."""
+
+
+def run_pipeline(run_id: int | None = None) -> int:
+    """Execute the full forecasting & inventory analytics pipeline."""
+    start_ts = time.monotonic()
+    engine = create_engine(DATABASE_URL)
+
+    # Dedicated connection for advisory lock held across the entire run
+    lock_conn = engine.connect()
+    try:
+        acquired = lock_conn.execute(
+            text("SELECT pg_try_advisory_lock(:lock_id)"),
+            {"lock_id": ADVISORY_LOCK_ID},
+        ).scalar_one()
+        if not acquired:
+            raise PipelineAlreadyRunningError("Pipeline is already running (advisory lock busy).")
+
+        with engine.begin() as conn:
+            if run_id is None:
+                run_id = conn.execute(
+                    text("INSERT INTO pipeline_runs (status) VALUES ('RUNNING') RETURNING run_id")
+                ).scalar_one()
+            else:
+                conn.execute(
+                    text("UPDATE pipeline_runs SET status = 'RUNNING', started_at = CURRENT_TIMESTAMP WHERE run_id = :rid"),
+                    {"rid": run_id},
+                )
+
+        try:
+            with engine.connect() as conn:
+                as_of_date = conn.execute(text("SELECT MAX(sale_date) FROM daily_sales")).scalar_one()
+                if as_of_date is None:
+                    raise RuntimeError("daily_sales table is empty; run database/seed.py first.")
+
+                products_rows = conn.execute(
+                    text(
+                        """
+                        SELECT product_id, sku_code, product_name, category,
+                               unit_cost, selling_price, current_stock, on_order_qty,
+                               lead_time_days, min_order_qty
+                        FROM products
+                        ORDER BY product_id
+                        """
+                    )
+                ).mappings().all()
+
+                window_start = as_of_date - dt.timedelta(days=HISTORY_DAYS - 1)
+                sales_rows = conn.execute(
+                    text(
+                        """
+                        SELECT product_id, sale_date, quantity_sold, revenue, is_promo
+                        FROM daily_sales
+                        WHERE sale_date >= :start_date AND sale_date <= :as_of_date
+                        ORDER BY product_id, sale_date
+                        """
+                    ),
+                    {"start_date": window_start, "as_of_date": as_of_date},
+                ).mappings().all()
+
+            products_list = [
+                {
+                    **dict(r),
+                    "unit_cost": float(r["unit_cost"]),
+                    "selling_price": float(r["selling_price"]),
+                }
+                for r in products_rows
+            ]
+
+            sales_df = pd.DataFrame([dict(r) for r in sales_rows])
+            if not sales_df.empty:
+                sales_df["quantity_sold"] = sales_df["quantity_sold"].astype(float)
+                sales_df["revenue"] = sales_df["revenue"].astype(float)
+                sales_df["is_promo"] = sales_df["is_promo"].astype(bool)
+
+            sales_by_pid: dict[int, pd.DataFrame] = (
+                {pid: grp for pid, grp in sales_df.groupby("product_id")}
+                if not sales_df.empty
+                else {}
+            )
+
+            # Preprocess every SKU and prepare 90-day raw stats for ABC-XYZ segmentation
+            preprocessed_by_pid: dict[int, pd.DataFrame] = {}
+            seg_input_rows: list[dict] = []
+            cutoff_90 = as_of_date - dt.timedelta(days=STATS_WINDOW_DAYS - 1)
+
+            for prod in products_list:
+                pid = prod["product_id"]
+                sku_sales = sales_by_pid.get(pid, pd.DataFrame())
+                prep_df = preprocess_sku(sku_sales, as_of_date=as_of_date, sku_code=prod["sku_code"])
+                preprocessed_by_pid[pid] = prep_df
+
+                # 90-day raw quantities (zero days included)
+                mask_90 = prep_df["date"] >= cutoff_90
+                qty_90d = prep_df.loc[mask_90, "qty_raw"].to_numpy(dtype=float)
+
+                if not sku_sales.empty:
+                    rev_90d = float(
+                        sku_sales.loc[
+                            pd.to_datetime(sku_sales["sale_date"]).dt.date >= cutoff_90,
+                            "revenue",
+                        ].sum()
+                    )
+                else:
+                    rev_90d = 0.0
+
+                seg_input_rows.append(
+                    {
+                        "product_id": pid,
+                        "sku_code": prod["sku_code"],
+                        "total_revenue_90d": rev_90d,
+                        "quantities_90d": qty_90d,
+                    }
+                )
+
+            seg_df = segment_skus(pd.DataFrame(seg_input_rows)).set_index("product_id")
+
+            forecast_start = as_of_date + dt.timedelta(days=1)
+            forecast_end = as_of_date + dt.timedelta(days=FORECAST_HORIZON_DAYS)
+            forecast_dates = [
+                forecast_start + dt.timedelta(days=i)
+                for i in range(FORECAST_HORIZON_DAYS)
+            ]
+
+            analytics_upserts: list[dict] = []
+            forecast_upserts: list[dict] = []
+            skus_processed = 0
+            skus_failed = 0
+            mapes: list[float] = []
+            wapes: list[float] = []
+
+            for prod in products_list:
+                pid = prod["product_id"]
+                sku_code = prod["sku_code"]
+                seg_row = seg_df.loc[pid]
+                abc_class = str(seg_row["abc_class"])
+                xyz_class = str(seg_row["xyz_class"])
+                cv_val = None if pd.isna(seg_row["cv_score"]) else round(float(seg_row["cv_score"]), 4)
+                avg_daily = round(float(seg_row["avg_daily_demand"]), 2)
+                sigma_daily = float(seg_row["demand_std_dev"])
+                rev_90d = round(float(seg_row["total_revenue_90d"]), 2)
+
+                prep_df = preprocessed_by_pid[pid]
+
+                try:
+                    fc: ForecastResult = forecast_sku(prep_df)
+                except Exception as exc:
+                    logger.exception("Forecast failed for %s; falling back to SMA28: %s", sku_code, exc)
+                    try:
+                        tail = prep_df["qty_raw"].to_numpy(dtype=float)[-28:]
+                        mean_val = max(0.0, float(np.mean(tail))) if tail.size > 0 else 0.0
+                        preds = np.full(FORECAST_HORIZON_DAYS, mean_val, dtype=float)
+                        half = 1.2816 * sigma_daily
+                        fc = ForecastResult(
+                            predicted=preds,
+                            lower=np.maximum(0.0, preds - half),
+                            upper=preds + half,
+                            model_used="SMA28",
+                            mape=0.0,
+                            wape=0.0,
+                            baseline_mape=0.0,
+                            low_confidence=True,
+                        )
+                    except Exception as inner_exc:
+                        logger.exception("SMA28 fallback also failed for %s: %s", sku_code, inner_exc)
+                        skus_failed += 1
+                        continue
+
+                inv = compute_all(
+                    prod,
+                    fc.predicted,
+                    sigma_daily=sigma_daily,
+                    abc_class=abc_class,
+                )
+
+                logger.info(
+                    "%s | %s%s | model=%s | MAPE=%.2f%% | WAPE=%.2f%% | risk=%s | order=%d",
+                    sku_code,
+                    abc_class,
+                    xyz_class,
+                    fc.model_used,
+                    fc.mape,
+                    fc.wape,
+                    inv.risk_status,
+                    inv.recommended_order_qty,
+                )
+
+                analytics_upserts.append(
+                    {
+                        "product_id": pid,
+                        "abc_class": abc_class,
+                        "xyz_class": xyz_class,
+                        "total_revenue_90d": rev_90d,
+                        "cv_score": cv_val,
+                        "avg_daily_demand": avg_daily,
+                        "demand_std_dev": round(sigma_daily, 2),
+                        "demand_lead_time": inv.demand_lead_time,
+                        "demand_60d": inv.demand_60d,
+                        "safety_stock": inv.safety_stock,
+                        "reorder_point": inv.reorder_point,
+                        "recommended_order_qty": inv.recommended_order_qty,
+                        "days_until_stockout": inv.days_until_stockout,
+                        "risk_status": inv.risk_status,
+                        "model_used": fc.model_used,
+                        "model_mape": fc.mape,
+                        "model_wape": fc.wape,
+                        "baseline_mape": fc.baseline_mape,
+                        "low_confidence": fc.low_confidence,
+                        "as_of_date": as_of_date,
+                        "run_id": run_id,
+                    }
+                )
+
+                for d_idx, f_date in enumerate(forecast_dates):
+                    p_val = round(float(fc.predicted[d_idx]), 2)
+                    l_val = min(p_val, round(float(fc.lower[d_idx]), 2))
+                    u_val = max(p_val, round(float(fc.upper[d_idx]), 2))
+                    forecast_upserts.append(
+                        {
+                            "product_id": pid,
+                            "forecast_date": f_date,
+                            "predicted_qty": p_val,
+                            "lower_bound": l_val,
+                            "upper_bound": u_val,
+                            "model_used": fc.model_used,
+                            "run_id": run_id,
+                        }
+                    )
+
+                skus_processed += 1
+                mapes.append(fc.mape)
+                wapes.append(fc.wape)
+
+            duration = round(time.monotonic() - start_ts, 2)
+            avg_mape = round(float(np.mean(mapes)), 2) if mapes else None
+            avg_wape = round(float(np.mean(wapes)), 2) if wapes else None
+
+            # Persist in one transaction
+            with engine.begin() as conn:
+                if analytics_upserts:
+                    processed_pids = [row["product_id"] for row in analytics_upserts]
+                    conn.execute(
+                        text(
+                            """
+                            DELETE FROM demand_forecasts
+                            WHERE product_id = ANY(:pids)
+                              AND (forecast_date < :f_start OR forecast_date > :f_end)
+                            """
+                        ),
+                        {"pids": processed_pids, "f_start": forecast_start, "f_end": forecast_end},
+                    )
+                    conn.execute(
+                        text(
+                            """
+                            INSERT INTO demand_forecasts (
+                                product_id, forecast_date, predicted_qty, lower_bound,
+                                upper_bound, model_used, run_id
+                            ) VALUES (
+                                :product_id, :forecast_date, :predicted_qty, :lower_bound,
+                                :upper_bound, :model_used, :run_id
+                            )
+                            ON CONFLICT (product_id, forecast_date) DO UPDATE SET
+                                predicted_qty = EXCLUDED.predicted_qty,
+                                lower_bound   = EXCLUDED.lower_bound,
+                                upper_bound   = EXCLUDED.upper_bound,
+                                model_used    = EXCLUDED.model_used,
+                                generated_at  = CURRENT_TIMESTAMP,
+                                run_id        = EXCLUDED.run_id
+                            """
+                        ),
+                        forecast_upserts,
+                    )
+                    conn.execute(
+                        text(
+                            """
+                            INSERT INTO inventory_analytics (
+                                product_id, abc_class, xyz_class, total_revenue_90d, cv_score,
+                                avg_daily_demand, demand_std_dev, demand_lead_time, demand_60d,
+                                safety_stock, reorder_point, recommended_order_qty,
+                                days_until_stockout, risk_status, model_used, model_mape,
+                                model_wape, baseline_mape, low_confidence, as_of_date, run_id
+                            ) VALUES (
+                                :product_id, :abc_class, :xyz_class, :total_revenue_90d, :cv_score,
+                                :avg_daily_demand, :demand_std_dev, :demand_lead_time, :demand_60d,
+                                :safety_stock, :reorder_point, :recommended_order_qty,
+                                :days_until_stockout, :risk_status, :model_used, :model_mape,
+                                :model_wape, :baseline_mape, :low_confidence, :as_of_date, :run_id
+                            )
+                            ON CONFLICT (product_id) DO UPDATE SET
+                                abc_class             = EXCLUDED.abc_class,
+                                xyz_class             = EXCLUDED.xyz_class,
+                                total_revenue_90d     = EXCLUDED.total_revenue_90d,
+                                cv_score              = EXCLUDED.cv_score,
+                                avg_daily_demand      = EXCLUDED.avg_daily_demand,
+                                demand_std_dev        = EXCLUDED.demand_std_dev,
+                                demand_lead_time      = EXCLUDED.demand_lead_time,
+                                demand_60d            = EXCLUDED.demand_60d,
+                                safety_stock          = EXCLUDED.safety_stock,
+                                reorder_point         = EXCLUDED.reorder_point,
+                                recommended_order_qty = EXCLUDED.recommended_order_qty,
+                                days_until_stockout   = EXCLUDED.days_until_stockout,
+                                risk_status           = EXCLUDED.risk_status,
+                                model_used            = EXCLUDED.model_used,
+                                model_mape            = EXCLUDED.model_mape,
+                                model_wape            = EXCLUDED.model_wape,
+                                baseline_mape         = EXCLUDED.baseline_mape,
+                                low_confidence        = EXCLUDED.low_confidence,
+                                as_of_date            = EXCLUDED.as_of_date,
+                                run_id                = EXCLUDED.run_id,
+                                updated_at            = CURRENT_TIMESTAMP
+                            """
+                        ),
+                        analytics_upserts,
+                    )
+
+                conn.execute(
+                    text(
+                        """
+                        UPDATE pipeline_runs SET
+                            status = 'SUCCESS',
+                            finished_at = CURRENT_TIMESTAMP,
+                            as_of_date = :as_of_date,
+                            skus_processed = :skus_processed,
+                            skus_failed = :skus_failed,
+                            avg_mape = :avg_mape,
+                            avg_wape = :avg_wape,
+                            duration_seconds = :duration_seconds
+                        WHERE run_id = :run_id
+                        """
+                    ),
+                    {
+                        "as_of_date": as_of_date,
+                        "skus_processed": skus_processed,
+                        "skus_failed": skus_failed,
+                        "avg_mape": avg_mape,
+                        "avg_wape": avg_wape,
+                        "duration_seconds": duration,
+                        "run_id": run_id,
+                    },
+                )
+
+            logger.info(
+                "Pipeline run_id=%d SUCCESS: processed=%d, failed=%d, avg_mape=%s, avg_wape=%s, duration=%.2fs",
+                run_id,
+                skus_processed,
+                skus_failed,
+                avg_mape,
+                avg_wape,
+                duration,
+            )
+            return run_id
+        except Exception as exc:
+            duration = round(time.monotonic() - start_ts, 2)
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        """
+                        UPDATE pipeline_runs SET
+                            status = 'FAILED',
+                            finished_at = CURRENT_TIMESTAMP,
+                            duration_seconds = :duration,
+                            error_message = :err
+                        WHERE run_id = :rid
+                        """
+                    ),
+                    {"duration": duration, "err": str(exc)[:2000], "rid": run_id},
+                )
+            raise
+    finally:
+        try:
+            lock_conn.execute(
+                text("SELECT pg_advisory_unlock(:lock_id)"),
+                {"lock_id": ADVISORY_LOCK_ID},
+            )
+        except Exception:
+            pass
+        lock_conn.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run SDIFE analytics pipeline.")
+    parser.add_argument("--run-id", type=int, default=None, help="Existing pipeline_runs.run_id.")
+    args = parser.parse_args()
+    try:
+        run_pipeline(run_id=args.run_id)
+    except PipelineAlreadyRunningError as exc:
+        logger.error("%s", exc)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

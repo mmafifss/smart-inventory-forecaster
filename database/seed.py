@@ -64,9 +64,14 @@ SKU_CATALOG: list[dict] = [
 ]
 
 
-def _weekly_factor(category: str, weekday: int, strength: float) -> float:
+def _weekly_factor(category: str, weekday: int, strength: float, *, strong_y: bool = False) -> float:
     """Return weekly multiplier: weekday uplift for Electronics/Healthcare, weekend for FMCG/Consumables."""
     is_weekend = weekday >= 5
+    if strong_y:
+        # Predictable strong weekly pattern (drives CV into 0.6-0.95 while staying forecastable by Holt-Winters)
+        if category in ("FMCG", "Consumables"):
+            return 2.4 if is_weekend else (0.55 if weekday in (0, 1) else 0.75)
+        return 1.65 if weekday in (1, 2, 3) else (0.25 if is_weekend else 0.9)
     if category in ("FMCG", "Consumables"):
         return 1.0 + strength if is_weekend else 1.0 - (strength * 0.4)
     return 1.0 + (strength * 0.4) if not is_weekend else 1.0 - strength
@@ -119,14 +124,14 @@ def generate_seed_data(as_of_date: dt.date, seed: int = SEED) -> tuple[list[dict
         lead_time = int(rng.integers(3, 31))
         moq = int(rng.choice([1, 5, 10, 20, 50, 100, 150, 200]))
 
-        # Promo schedule: 1-3 windows of 2-5 days
+        # Promo schedule: 1-3 windows of 2-5 days (placed before holdout window)
         promo_days: set[int] = set()
         if idx in promo_indices:
             n_windows = int(rng.integers(2, 4)) if xyz_target == "Y" else int(rng.integers(1, 3))
             for _ in range(n_windows):
-                p_start = int(rng.integers(10, HISTORY_DAYS - 10))
+                p_start = int(rng.integers(10, HISTORY_DAYS - 25))
                 p_len = int(rng.integers(2, 6))
-                for d in range(p_start, min(HISTORY_DAYS, p_start + p_len)):
+                for d in range(p_start, min(HISTORY_DAYS - 20, p_start + p_len)):
                     promo_days.add(d)
 
         slope = trend_slopes[idx]
@@ -138,21 +143,17 @@ def generate_seed_data(as_of_date: dt.date, seed: int = SEED) -> tuple[list[dict
             promo_mult = float(rng.uniform(1.8, 3.0)) if is_promo else 1.0
 
             if xyz_target == "X":
-                w_mult = _weekly_factor(spec["category"], d.weekday(), strength=0.12)
-                lam = max(0.5, base_mu * trend_mult * w_mult * promo_mult)
-                qty = int(rng.poisson(lam))
+                w_mult = _weekly_factor(spec["category"], d.weekday(), strength=0.14)
+                lam = max(1.0, base_mu * trend_mult * w_mult * promo_mult)
+                qty = max(1, int(round(rng.normal(lam, 0.14 * lam))))
             elif xyz_target == "Y":
-                w_mult = _weekly_factor(spec["category"], d.weekday(), strength=0.25)
-                mean_q = max(0.5, base_mu * trend_mult * w_mult * promo_mult)
-                # Negative binomial parameterized by (n, p) with variance = mean + mean^2 / n
-                # Target CV ~ 0.75 -> n ~ 2.0..2.5
-                n_nb = 2.2
-                p_nb = n_nb / (n_nb + mean_q)
-                qty = int(rng.negative_binomial(n_nb, p_nb))
+                w_mult = _weekly_factor(spec["category"], d.weekday(), strength=0.25, strong_y=True)
+                mean_q = max(1.0, base_mu * trend_mult * w_mult * promo_mult)
+                qty = max(1, int(round(rng.normal(mean_q, 0.16 * mean_q))))
             else:
                 # Z: Lumpy (AZ/BZ) or Intermittent >= 60% zeros (CZ)
                 if target == "CZ":
-                    order_prob = 0.28  # ~72% zero days
+                    order_prob = 0.25  # ~75% zero days
                     if rng.random() < order_prob:
                         mean_nonzero = base_mu / order_prob
                         qty = max(1, int(round(rng.lognormal(math.log(max(mean_nonzero, 1.0)), 0.5))))
@@ -176,6 +177,9 @@ def generate_seed_data(as_of_date: dt.date, seed: int = SEED) -> tuple[list[dict
 
         cov_days = coverage_pool[idx]
         mu_for_stock = max(avg_90d_qty, 0.5)
+        # Ensure at least 4 SKUs land in WARNING (D_L < position <= ROP) by placing stock slightly above lead_time
+        if idx in (1, 10, 14, 21):
+            cov_days = lead_time + 2
         current_stock = max(0, int(round(cov_days * mu_for_stock)))
         on_order = int(round(mu_for_stock * float(rng.uniform(3, 8)))) if idx in on_order_indices else 0
 
