@@ -312,6 +312,19 @@ export function RestockTable({
                       <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-slate-900 dark:text-slate-100">
                         <div className="flex items-center gap-1.5">
                           <span>{item.sku_code}</span>
+                          {item.data_status === "DRAFT" && (
+                            <span className="rounded bg-amber-100 px-1 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                              DRAFT
+                            </span>
+                          )}
+                          {(item.data_quality_tier === "LOW" || item.data_quality_tier === "INSUFFICIENT") && (
+                            <span
+                              title={`Data Quality ${item.data_quality_score ?? ""}/100: ${(item.data_quality_flags ?? []).join(", ")}`}
+                              className="rounded bg-rose-100 px-1 py-0.5 text-[9px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                            >
+                              {item.data_quality_tier}
+                            </span>
+                          )}
                           {flags.length > 0 && (
                             <span title={flags.join(" · ")}>
                               <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />

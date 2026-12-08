@@ -173,6 +173,7 @@ export const en = {
   "planner.strategy": "Allocation Strategy",
   "planner.greedy": "Priority (Greedy)",
   "planner.valuePerDollar": "Value / Dollar (Optimal)",
+  "master.tabDataHealth": "Data Health",
 } as const;
 
 export type TranslationKey = keyof typeof en;

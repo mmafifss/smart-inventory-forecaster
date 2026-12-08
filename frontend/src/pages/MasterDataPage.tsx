@@ -21,6 +21,7 @@ import { useAuth } from "../lib/auth";
 import { formatCurrency } from "../lib/format";
 import type { CategoryOut, ProductItem, SupplierOut } from "../types/api";
 import { CardSkeleton, ErrorBanner } from "../components/Skeleton";
+import { DataHealthTab } from "../components/master/DataHealthTab";
 import { PromoCalendarTab } from "../components/master/PromoCalendarTab";
 import { SmartImportTab } from "../components/master/SmartImportTab";
 import { SourcingTab } from "../components/master/SourcingTab";
@@ -30,7 +31,7 @@ interface Props {
   currencyCode?: string;
 }
 
-type MasterTab = "products" | "categories" | "suppliers" | "scorecard" | "sourcing" | "warehouses" | "promos" | "import";
+type MasterTab = "products" | "categories" | "suppliers" | "scorecard" | "sourcing" | "warehouses" | "promos" | "import" | "dataHealth";
 
 export function MasterDataPage({ currencyCode = "USD" }: Props) {
   const queryClient = useQueryClient();
@@ -296,6 +297,7 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
                 ["warehouses", t("warehouses.tabTitle")],
                 ["promos", t("promo.tabTitle")],
                 ["import", t("master.tabImport")],
+                ["dataHealth", t("master.tabDataHealth")],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -484,6 +486,8 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
         )}
 
         {tab === "import" && <SmartImportTab canWrite={canWrite} onError={setErrorMsg} onInfo={setInfoMsg} />}
+
+        {tab === "dataHealth" && <DataHealthTab canWrite={canWrite} onError={setErrorMsg} onInfo={setInfoMsg} />}
 
         {tab === "suppliers" && (
           <div className="mt-4 space-y-3">

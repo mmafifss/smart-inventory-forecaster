@@ -175,4 +175,5 @@ export const id: Translations = {
   "planner.strategy": "Strategi Alokasi",
   "planner.greedy": "Prioritas (Greedy)",
   "planner.valuePerDollar": "Nilai / Dolar (Optimal)",
+  "master.tabDataHealth": "Kesehatan Data",
 };
