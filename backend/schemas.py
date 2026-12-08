@@ -675,3 +675,49 @@ class WarehouseStockItem(BaseModel):
     local_min_stock: int
     unit_cost: float
     stock_value: float
+
+
+class TransferRecommendationOut(BaseModel):
+    product_id: int
+    sku_code: str
+    product_name: str
+    from_warehouse_id: int
+    from_warehouse_name: str
+    to_warehouse_id: int
+    to_warehouse_name: str
+    donor_stock: int
+    receiver_stock: int
+    recommended_qty: int
+    estimated_po_savings: float
+
+
+class TransferCreateRequest(BaseModel):
+    product_id: int
+    from_warehouse_id: int
+    to_warehouse_id: int
+    quantity: int = Field(gt=0)
+    notes: str | None = None
+
+
+class TransferOut(BaseModel):
+    transfer_id: int
+    product_id: int
+    sku_code: str | None = None
+    product_name: str | None = None
+    from_warehouse_id: int
+    from_warehouse_name: str | None = None
+    to_warehouse_id: int
+    to_warehouse_name: str | None = None
+    quantity: int
+    status: str
+    notes: str | None = None
+    requested_by: str | None = None
+    completed_at: dt.datetime | None = None
+    created_at: dt.datetime | None = None
+
+
+class TransferListResponse(BaseModel):
+    items: list[TransferOut]
+    total: int
+    page: int
+    page_size: int
