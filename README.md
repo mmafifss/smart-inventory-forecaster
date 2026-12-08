@@ -161,13 +161,21 @@ docker compose up --build
   - **Demo Accounts:** `admin / admin123` (`ADMIN`), `buyer / buyer123` (`BUYER`), `viewer / viewer123` (`VIEWER`).
 - **Audit Logs & Alert Center:** Every mutating API writes an `audit_logs` record (`PipelinePage → Audit Log` for `ADMIN`). Pipeline runs emit deduplicated `CRITICAL_STOCKOUT`, `LONG_STOCKOUT`, and `OVERDUE_PO` alerts (`AlertsDrawer` in the header + optional best-effort `alert_webhook_url` POST).
 
+## Phase 5 Features (Forecast Intelligence, Automation, Reporting & Production Hardening)
+
+- **Promo & Holiday Calendar (`promo_events`):** Schedule future `PROMO` or `HOLIDAY` events (global `ALL`, `CATEGORY`, or `PRODUCT` scope) in `MasterDataPage → Promo Calendar`. Pipeline forecasts apply bounded uplift multipliers (`analytics_engine/promo.py`), and `WhatIfSimulator` includes a live Promo Uplift slider (`-20%` to `+100%`).
+- **Automated Pipeline Scheduler & Digest (`backend/scheduler.py`):** Built-in `asyncio` scheduler controlled via `app_settings` (`scheduler_enabled`, `scheduler_interval_hours`, `scheduler_hour_utc`), with status & manual webhook digest trigger in `PipelinePage`.
+- **Executive Reporting (`ReportsPage`):** Management KPIs, Critical Restock Priorities, and Supplier OTIF Scorecard with one-click **CSV (Excel)** and **Print / Save PDF** exports (`/api/reports/executive/export?format=csv|html`).
+- **Production Hardening & CI/E2E:** Structured JSON logging (`LOG_FORMAT=json`) with `X-Request-ID`, sliding-window IP rate limiter (`RATE_LIMIT_RPM`), Prometheus `/metrics` endpoint, GitHub Actions CI (`.github/workflows/ci.yml`), and Playwright E2E smoke tests (`frontend/e2e/smoke.spec.ts`).
+
 ## Testing
 
 ```bash
 pytest analytics_engine
 pytest backend
 cd frontend && npm run lint && npm run build
-bash scripts/smoke_phase4.sh http://localhost:5173/api
+bash scripts/smoke_phase5.sh http://localhost:5173/api
+cd frontend && npm run test:e2e
 ```
 
 ## Known Limitations

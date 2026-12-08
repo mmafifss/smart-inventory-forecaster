@@ -13,6 +13,7 @@ services:
       - ./database/migrations/002_phase2.sql:/docker-entrypoint-initdb.d/02_phase2.sql:ro
       - ./database/migrations/003_phase3.sql:/docker-entrypoint-initdb.d/03_phase3.sql:ro
       - ./database/migrations/004_phase4.sql:/docker-entrypoint-initdb.d/04_phase4.sql:ro
+      - ./database/migrations/005_phase5.sql:/docker-entrypoint-initdb.d/05_phase5.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sdife} -d ${POSTGRES_DB:-sdife}"]
       interval: 5s
@@ -61,6 +62,8 @@ services:
       ENABLE_AUTH: ${ENABLE_AUTH:-false}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production-32bytes}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-120}
     ports:
       - "8000:8000"
 
