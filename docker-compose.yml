@@ -9,7 +9,8 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+      - ./database/migrations/002_phase2.sql:/docker-entrypoint-initdb.d/02_phase2.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sdife} -d ${POSTGRES_DB:-sdife}"]
       interval: 5s
@@ -27,8 +28,12 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-sdife}:${POSTGRES_PASSWORD:-sdife_password}@db:5432/${POSTGRES_DB:-sdife}
       SEED: ${SEED:-42}
+      ENABLE_CENSORED_CORRECTION: ${ENABLE_CENSORED_CORRECTION:-true}
+      ENABLE_LT_VARIABILITY: ${ENABLE_LT_VARIABILITY:-true}
+      ENABLE_PO_TABLE: ${ENABLE_PO_TABLE:-true}
+      ORDER_POLICY: ${ORDER_POLICY:-EOQ}
     command: >
-      sh -c "python database/seed.py --if-empty && python -m analytics_engine.run_pipeline"
+      sh -c "python database/migrate.py && python database/seed.py --if-empty --phase2 && python -m analytics_engine.run_pipeline"
 
   backend:
     build:
@@ -44,6 +49,10 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
       CURRENCY_CODE: ${CURRENCY_CODE:-USD}
       SEED: ${SEED:-42}
+      ENABLE_CENSORED_CORRECTION: ${ENABLE_CENSORED_CORRECTION:-true}
+      ENABLE_LT_VARIABILITY: ${ENABLE_LT_VARIABILITY:-true}
+      ENABLE_PO_TABLE: ${ENABLE_PO_TABLE:-true}
+      ORDER_POLICY: ${ORDER_POLICY:-EOQ}
     ports:
       - "8000:8000"
 

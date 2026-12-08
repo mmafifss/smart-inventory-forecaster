@@ -18,6 +18,8 @@ RUN pip install --no-cache-dir -r /app/analytics_engine/requirements.txt \
 COPY analytics_engine /app/analytics_engine
 COPY backend /app/backend
 COPY database/seed.py /app/database/seed.py
+COPY database/migrate.py /app/database/migrate.py
+COPY database/migrations /app/database/migrations
 
 EXPOSE 8000
 

@@ -52,7 +52,27 @@ Let $\text{position} = \text{current\_stock} + \text{on\_order\_qty}$, $D_L = \s
 
 - **Safety Stock:** $\text{SS} = \lceil Z \cdot \sigma_{\text{daily}} \cdot \sqrt{L} \rceil$
 - **Reorder Point:** $\text{ROP} = \lceil D_L + \text{SS} \rceil$
-- **Recommended Order Qty:** if $\text{position} \le \text{ROP}$ and $(D_{L+14} + \text{SS}) > 0$, then $\max(\text{MOQ}, \lceil D_{L+14} + \text{SS} - \text{position} \rceil)$, else $0$.
+- **Order Cycle & Annual Cost (`[P2-AN-03]`):**
+  - $D_{\text{annual}} = (D_{60}/60) \times 365$, $H = \text{holding\_cost\_rate} \times \text{unit\_cost}$, $S = \text{ordering\_cost}$
+  - $\text{EOQ} = \lceil \sqrt{2 D_{\text{annual}} S / H} \rceil$ (when `ORDER_POLICY=EOQ`, capped at 60-day cover and rounded up to `order_multiple`)
+  - $\text{Annual Cost}(Q) = \frac{D_{\text{annual}}}{Q} S + \left(\frac{Q}{2} + \text{SS}\right) H$
+  - `projected_annual_savings` = $\sum \max(0, \text{annual\_cost\_baseline} - \text{annual\_cost\_policy})$ *(model-based estimate, not a guaranteed saving)*.
+- **Stockout-Censored Demand Correction (`[P2-AN-01]`):** on days with `end_stock = 0`, imputes demand using the median of uncensored same-weekday observations in `[t - 56, t - 1]` (with flat and promo-ratio fallbacks) and never reduces observed sales (`max(raw, imputed)`).
+- **Lead-Time Variability (`[P2-AN-02]`):** empirical mean $L_{\text{eff}}$ and std $\sigma_L$ shrunk toward configured $L_0$ ($K = 4$, prior $\sigma = 0.15 L_0$); combined safety stock $\text{SS} = \lceil Z \sqrt{L_{\text{eff}} \sigma_d^2 + \bar{d}^2 \sigma_L^2} \rceil$.
+- **Budget-Constrained PR Planner (`[P2-AN-04]`):** greedy priority allocation (`CRITICAL` → `WARNING`, ABC `A → B → C`, `days_until_stockout`, `sku_code`) supporting partial quantities aligned to `order_multiple` and `min_order_qty`.
+
+### PO Lifecycle
+
+```text
+[PR Planner / Buyer] ──POST /api/purchase-orders──► [OPEN PO]
+                                                        │
+                     ┌──POST /receive───────────────────┤
+                     ▼                                  ▼──POST /cancel──► [CANCELLED]
+                [RECEIVED PO]
+       (+stock, +snapshot, +actual_lead_time_days)
+                     │
+                     └──► [Next Pipeline Run] ──► updates L_eff, σ_L, SS, ROP
+```
 
 ## ABC-XYZ Segmentation (`[AN-02]`)
 
@@ -113,6 +133,13 @@ docker compose up --build
 | `GET` | `/api/pipeline/runs/latest` | Latest pipeline run status |
 | `GET` | `/api/pipeline/runs/{run_id}` | Specific pipeline run status |
 | `GET` | `/api/pipeline/accuracy` | Per-SKU model MAPE/WAPE vs naive baseline |
+| `GET` | `/api/config/features` | Active Phase 2 feature flags & order policy |
+| `GET` | `/api/products/{id}/demand-adjustment` | 90d raw vs stockout-corrected demand |
+| `GET` | `/api/products/{id}/lead-time` | Empirical lead-time stats, PO history & histogram |
+| `POST` | `/api/purchase-requisition/plan` | Greedy budget-constrained PR planner |
+| `POST` / `GET` | `/api/purchase-orders` | Create & list Purchase Orders |
+| `POST` | `/api/purchase-orders/{id}/receive` | Receive PO, update stock & snapshot |
+| `POST` | `/api/purchase-orders/{id}/cancel` | Cancel an OPEN PO |
 
 ## Testing
 
@@ -124,9 +151,11 @@ cd frontend && npm run lint && npm run build
 
 ## Known Limitations
 
-- Historical sales equal demand only when stock was available; stockout days understate demand (no censored-demand correction).
-- Lead-time variability is not modeled (Safety Stock uses demand variability only).
-- No expiry or lot-level tracking (relevant for healthcare/F&B).
+- Censored-demand imputation uses medians of recent uncensored days; it is an estimate, and long stockouts (`> 14` days) reduce its reliability (flagged).
+- Stockout detection uses end-of-day stock = 0; partial-day stockouts are invisible.
+- Lead-time statistics use at most 12 recent receipts, shrunk toward the configured value; SKUs with few receipts rely on the prior.
+- The model assumes normally distributed demand and lead time; actual cost savings will differ from the estimate.
+- No quantity discounts, multi-supplier sourcing, expiry/lot tracking, or budget optimization beyond the greedy priority rule.
 
 ## Screenshots
 
