@@ -136,6 +136,7 @@ export interface SimulateRequest {
   current_stock_override: number | null;
   lead_time_std_days?: number | null;
   order_policy?: "COVERAGE" | "EOQ" | null;
+  promo_uplift_pct?: number;
 }
 
 export interface SimulationMetrics {
@@ -265,6 +266,7 @@ export interface PipelineTriggerResponse {
 export interface PipelineRunResponse {
   run_id: number;
   status: "RUNNING" | "SUCCESS" | "FAILED";
+  trigger_source?: string;
   started_at: string;
   finished_at: string | null;
   as_of_date: string | null;
@@ -423,4 +425,70 @@ export interface SupplierScorecardItem {
   avg_delay_days: number | null;
   avg_actual_lead_time: number | null;
   total_spend: number;
+}
+
+export interface PromoEventOut {
+  event_id: number;
+  name: string;
+  event_type: "PROMO" | "HOLIDAY";
+  scope_type: "ALL" | "CATEGORY" | "PRODUCT";
+  category_id: number | null;
+  category_name: string | null;
+  product_id: number | null;
+  sku_code: string | null;
+  start_date: string;
+  end_date: string;
+  uplift_pct: number;
+  is_active: boolean;
+  created_at: string | null;
+}
+
+export interface SchedulerStatusResponse {
+  enabled: boolean;
+  interval_hours: number;
+  hour_utc: number;
+  last_run_at: string | null;
+  next_run_eta: string | null;
+}
+
+export interface DigestResponse {
+  sent: boolean;
+  detail: string;
+}
+
+export interface ExecutiveKpisOut {
+  total_skus: number;
+  critical_count: number;
+  warning_count: number;
+  overstock_count: number;
+  potential_lost_sales_value: number;
+  overstock_capital_tied: number;
+  open_po_count: number;
+  open_po_value: number;
+  unread_alerts_count: number;
+  avg_otif_pct: number | null;
+}
+
+export interface ExecutiveSkuItem {
+  product_id: number;
+  sku_code: string;
+  product_name: string;
+  category: string;
+  current_stock: number;
+  on_order_qty: number;
+  days_until_stockout: number | null;
+  recommended_order_qty: number;
+  risk_status: string | null;
+  unit_cost: number;
+  tied_capital: number;
+}
+
+export interface ExecutiveReportResponse {
+  generated_at: string;
+  as_of_date: string | null;
+  currency_code: string;
+  kpis: ExecutiveKpisOut;
+  top_critical_skus: ExecutiveSkuItem[];
+  top_overstock_skus: ExecutiveSkuItem[];
+  supplier_scorecard: SupplierScorecardItem[];
 }

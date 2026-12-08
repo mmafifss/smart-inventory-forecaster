@@ -61,6 +61,7 @@ export function WhatIfSimulator({ product, currencyCode = "USD", isLoading }: Pr
   const [leadTimeStd, setLeadTimeStd] = useState<number>(0);
   const [slIdx, setSlIdx] = useState<number>(1);
   const [policy, setPolicy] = useState<"COVERAGE" | "EOQ">("EOQ");
+  const [promoUplift, setPromoUplift] = useState<number>(0);
   const [simResult, setSimResult] = useState<SimulateResponse | null>(null);
   const [simError, setSimError] = useState<string | null>(null);
   const [simPending, setSimPending] = useState<boolean>(false);
@@ -73,6 +74,7 @@ export function WhatIfSimulator({ product, currencyCode = "USD", isLoading }: Pr
     setLeadTimeStd(Math.min(10, Math.max(0, Number((product.lead_time_std ?? 0).toFixed(1)))));
     setSlIdx(nearestServiceIdx(product.abc_class));
     setPolicy(product.order_policy === "COVERAGE" ? "COVERAGE" : "EOQ");
+    setPromoUplift(0);
     setSimResult(null);
     setSimError(null);
   }, [product?.product_id]);
@@ -95,6 +97,7 @@ export function WhatIfSimulator({ product, currencyCode = "USD", isLoading }: Pr
           current_stock_override: null,
           lead_time_std_days: leadTimeStd,
           order_policy: policy,
+          promo_uplift_pct: promoUplift,
         },
         ctrl.signal
       )
@@ -112,7 +115,7 @@ export function WhatIfSimulator({ product, currencyCode = "USD", isLoading }: Pr
     return () => {
       window.clearTimeout(timer);
     };
-  }, [product?.product_id, leadTime, leadTimeStd, slIdx, policy]);
+  }, [product?.product_id, leadTime, leadTimeStd, slIdx, policy, promoUplift]);
 
   if (isLoading) {
     return <CardSkeleton className="h-80" />;
@@ -132,6 +135,7 @@ export function WhatIfSimulator({ product, currencyCode = "USD", isLoading }: Pr
     setLeadTimeStd(Math.min(10, Math.max(0, Number((product.lead_time_std ?? 0).toFixed(1)))));
     setSlIdx(nearestServiceIdx(product.abc_class));
     setPolicy(product.order_policy === "COVERAGE" ? "COVERAGE" : "EOQ");
+    setPromoUplift(0);
   };
 
   return (
@@ -208,6 +212,23 @@ export function WhatIfSimulator({ product, currencyCode = "USD", isLoading }: Pr
             step={0.5}
             value={leadTimeStd}
             onChange={(e) => setLeadTimeStd(Number(e.target.value))}
+            className="mt-1.5 w-full accent-blue-600"
+          />
+        </div>
+
+        <div>
+          <div className="flex justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label htmlFor="sim-promo-uplift">{t("promo.uplift")}</label>
+            <span>{promoUplift >= 0 ? `+${promoUplift}%` : `${promoUplift}%`}</span>
+          </div>
+          <input
+            id="sim-promo-uplift"
+            type="range"
+            min={-20}
+            max={100}
+            step={5}
+            value={promoUplift}
+            onChange={(e) => setPromoUplift(Number(e.target.value))}
             className="mt-1.5 w-full accent-blue-600"
           />
         </div>

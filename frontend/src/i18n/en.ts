@@ -139,6 +139,16 @@ export const en = {
   "suppliers.inFull": "In-Full %",
   "suppliers.avgDelay": "Avg Delay",
   "suppliers.totalSpend": "Total Spend",
+  "nav.reports": "Reports",
+  "promo.tabTitle": "Promo Calendar",
+  "promo.addEvent": "Add Event",
+  "promo.uplift": "Promo Uplift",
+  "scheduler.title": "Automated Scheduler",
+  "scheduler.sendDigest": "Send Digest",
+  "reports.title": "Executive Inventory & Supplier Report",
+  "reports.subtitle": "Management snapshot of stock risks, restock priorities, and supplier OTIF",
+  "reports.exportCsv": "Export CSV (Excel)",
+  "reports.printPdf": "Print / Save PDF",
 } as const;
 
 export type TranslationKey = keyof typeof en;

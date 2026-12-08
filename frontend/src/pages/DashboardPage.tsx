@@ -29,9 +29,10 @@ import { WhatIfSimulator } from "../components/WhatIfSimulator";
 import { MasterDataPage } from "./MasterDataPage";
 import { PipelinePage } from "./PipelinePage";
 import { PurchaseOrdersPage } from "./PurchaseOrdersPage";
+import { ReportsPage } from "./ReportsPage";
 import { SettingsPage } from "./SettingsPage";
 
-type ActiveView = "dashboard" | "purchase-orders" | "master-data" | "pipeline" | "settings";
+type ActiveView = "dashboard" | "purchase-orders" | "master-data" | "pipeline" | "reports" | "settings";
 
 export function DashboardPage() {
   const queryClient = useQueryClient();
@@ -289,6 +290,17 @@ export function DashboardPage() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveView("reports")}
+                className={`rounded-md px-3 py-1.5 font-medium ${
+                  activeView === "reports"
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                }`}
+              >
+                {t("nav.reports")}
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveView("settings")}
                 className={`rounded-md px-3 py-1.5 font-medium ${
                   activeView === "settings"
@@ -409,6 +421,8 @@ export function DashboardPage() {
           <MasterDataPage currencyCode={currencyCode} />
         ) : activeView === "pipeline" ? (
           <PipelinePage />
+        ) : activeView === "reports" ? (
+          <ReportsPage />
         ) : activeView === "settings" ? (
           <SettingsPage
             onRunPipeline={handleRunPipeline}

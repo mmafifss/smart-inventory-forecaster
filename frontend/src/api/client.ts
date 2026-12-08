@@ -6,6 +6,8 @@ import type {
   CategoryOut,
   DashboardSummary,
   DemandAdjustmentPoint,
+  DigestResponse,
+  ExecutiveReportResponse,
   FeatureFlags,
   ImportSummaryResponse,
   LoginResponse,
@@ -17,9 +19,11 @@ import type {
   ProductForecastResponse,
   ProductLeadTimeResponse,
   ProductsResponse,
+  PromoEventOut,
   PurchaseOrderListResponse,
   PurchaseOrderOut,
   PurchaseOrderReceiveResponse,
+  SchedulerStatusResponse,
   SettingItemOut,
   SettingsUpdateResponse,
   SimulateRequest,
@@ -420,4 +424,63 @@ export function deleteSupplier(supplierId: number): Promise<SupplierOut> {
 
 export function fetchSupplierScorecard(): Promise<SupplierScorecardItem[]> {
   return requestJson<SupplierScorecardItem[]>("/api/suppliers/scorecard");
+}
+
+// --- Phase 5: Promo Events, Scheduler & Executive Reports ---
+export function fetchPromoEvents(includeInactive = false): Promise<PromoEventOut[]> {
+  return requestJson<PromoEventOut[]>(`/api/promo-events?include_inactive=${includeInactive}`);
+}
+
+export function createPromoEvent(body: {
+  name: string;
+  event_type: "PROMO" | "HOLIDAY";
+  scope_type: "ALL" | "CATEGORY" | "PRODUCT";
+  category_id?: number | null;
+  product_id?: number | null;
+  start_date: string;
+  end_date: string;
+  uplift_pct: number;
+}): Promise<PromoEventOut> {
+  return requestJson<PromoEventOut>("/api/promo-events", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function updatePromoEvent(
+  eventId: number,
+  body: Partial<{
+    name: string;
+    event_type: "PROMO" | "HOLIDAY";
+    scope_type: "ALL" | "CATEGORY" | "PRODUCT";
+    category_id: number | null;
+    product_id: number | null;
+    start_date: string;
+    end_date: string;
+    uplift_pct: number;
+    is_active: boolean;
+  }>
+): Promise<PromoEventOut> {
+  return requestJson<PromoEventOut>(`/api/promo-events/${eventId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function deletePromoEvent(eventId: number): Promise<PromoEventOut> {
+  return requestJson<PromoEventOut>(`/api/promo-events/${eventId}`, { method: "DELETE" });
+}
+
+export function fetchSchedulerStatus(): Promise<SchedulerStatusResponse> {
+  return requestJson<SchedulerStatusResponse>("/api/pipeline/scheduler/status");
+}
+
+export function triggerSchedulerDigest(): Promise<DigestResponse> {
+  return requestJson<DigestResponse>("/api/pipeline/scheduler/digest", { method: "POST" });
+}
+
+export function fetchExecutiveReport(): Promise<ExecutiveReportResponse> {
+  return requestJson<ExecutiveReportResponse>("/api/reports/executive/summary");
 }
