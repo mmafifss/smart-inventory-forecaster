@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="sdifeGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3b82f6" />
+      <stop offset="100%" stop-color="#1d4ed8" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#sdifeGrad)" />
+  <rect x="15" y="34" width="8" height="16" rx="2.5" fill="#ffffff" fill-opacity="0.82" />
+  <rect x="28" y="26" width="8" height="24" rx="2.5" fill="#ffffff" fill-opacity="0.92" />
+  <rect x="41" y="18" width="8" height="32" rx="2.5" fill="#ffffff" />
+  <path
+    d="M15 27 L29 19 L40 22 L50 13"
+    stroke="#34d399"
+    stroke-width="3.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="50" cy="13" r="3.5" fill="#34d399" stroke="#ffffff" stroke-width="1.5" />
+</svg>
