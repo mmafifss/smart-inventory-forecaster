@@ -15,6 +15,7 @@ import {
   fetchProductForecast,
   fetchProductLeadTime,
   fetchProducts,
+  fetchSuppliers,
   triggerPipelineRun,
 } from "../api/client";
 import { AbcXyzMatrix } from "../components/AbcXyzMatrix";
@@ -57,6 +58,7 @@ export function DashboardPage() {
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
   const [selectedMatrixCell, setSelectedMatrixCell] = useState<string | null>(null);
   const [category, setCategory] = useState("");
+  const [supplierId, setSupplierId] = useState("");
   const [riskStatus, setRiskStatus] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -83,6 +85,11 @@ export function DashboardPage() {
     queryFn: fetchCategories,
   });
 
+  const suppliersQuery = useQuery({
+    queryKey: ["master-suppliers-filter"],
+    queryFn: () => fetchSuppliers(false),
+  });
+
   // Unfiltered list for SKU selector dropdown
   const allProductsQuery = useQuery({
     queryKey: ["all-products-selector"],
@@ -96,6 +103,7 @@ export function DashboardPage() {
     queryKey: [
       "products-table",
       category,
+      supplierId,
       riskStatus,
       abcFilter,
       xyzFilter,
@@ -107,6 +115,7 @@ export function DashboardPage() {
     queryFn: () =>
       fetchProducts({
         category: category || undefined,
+        supplier_id: supplierId ? Number(supplierId) : undefined,
         risk_status: riskStatus || undefined,
         abc_class: abcFilter,
         xyz_class: xyzFilter,
@@ -459,6 +468,12 @@ export function DashboardPage() {
             <RestockTable
               data={tableQuery.data}
               categories={categoriesQuery.data ?? []}
+              suppliers={suppliersQuery.data ?? []}
+              supplierId={supplierId}
+              onSupplierIdChange={(val) => {
+                setSupplierId(val);
+                setPage(1);
+              }}
               isLoading={tableQuery.isLoading}
               isError={tableQuery.isError}
               onRetry={() => tableQuery.refetch()}

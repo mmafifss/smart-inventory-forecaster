@@ -2,18 +2,22 @@ import { useState } from "react";
 import { AlertTriangle, ArrowUpDown, Calculator, Download, Play, Search } from "lucide-react";
 import { fetchProducts } from "../api/client";
 import { useI18n } from "../i18n";
+import { useAuth } from "../lib/auth";
 import { buildPurchaseOrderCsv, formatNumber } from "../lib/format";
-import type { ProductItem, ProductsResponse, RiskStatus } from "../types/api";
+import type { ProductItem, ProductsResponse, RiskStatus, SupplierOut } from "../types/api";
 import { CardSkeleton, ErrorBanner } from "./Skeleton";
 
 interface Props {
   data?: ProductsResponse;
   categories: string[];
+  suppliers?: SupplierOut[];
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
   category: string;
   onCategoryChange: (val: string) => void;
+  supplierId: string;
+  onSupplierIdChange: (val: string) => void;
   riskStatus: string;
   onRiskStatusChange: (val: string) => void;
   search: string;
@@ -47,11 +51,14 @@ function statusBadge(status: RiskStatus | null) {
 export function RestockTable({
   data,
   categories,
+  suppliers = [],
   isLoading,
   isError,
   onRetry,
   category,
   onCategoryChange,
+  supplierId,
+  onSupplierIdChange,
   riskStatus,
   onRiskStatusChange,
   search,
@@ -69,6 +76,7 @@ export function RestockTable({
   onOpenPlanner,
 }: Props) {
   const { t, locale } = useI18n();
+  const { canWrite } = useAuth();
   const [exporting, setExporting] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
 
@@ -169,7 +177,7 @@ export function RestockTable({
           <button
             type="button"
             onClick={onRunPipeline}
-            disabled={isPipelineRunning}
+            disabled={isPipelineRunning || !canWrite}
             className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" />
@@ -201,6 +209,20 @@ export function RestockTable({
           {categories.map((cat) => (
             <option key={cat} value={cat}>
               {cat}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filter by supplier"
+          value={supplierId}
+          onChange={(e) => onSupplierIdChange(e.target.value)}
+          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+        >
+          <option value="">{t("suppliers.allSuppliers")}</option>
+          {suppliers.map((s) => (
+            <option key={s.supplier_id} value={String(s.supplier_id)}>
+              {s.supplier_name}
             </option>
           ))}
         </select>

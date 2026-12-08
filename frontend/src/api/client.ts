@@ -154,6 +154,7 @@ export function planPurchaseRequisition(budget: number): Promise<PlanResponse> {
 export function fetchPurchaseOrders(params: {
   status?: string;
   product_id?: number;
+  supplier_id?: number;
   page?: number;
   page_size?: number;
 }): Promise<PurchaseOrderListResponse> {

@@ -4,9 +4,11 @@ import { Check, Play, RefreshCw, XCircle } from "lucide-react";
 import {
   cancelPurchaseOrder,
   fetchPurchaseOrders,
+  fetchSuppliers,
   receivePurchaseOrder,
 } from "../api/client";
 import { useI18n } from "../i18n";
+import { useAuth } from "../lib/auth";
 import { formatCurrency } from "../lib/format";
 import type { PurchaseOrderOut } from "../types/api";
 import { CardSkeleton, ErrorBanner } from "../components/Skeleton";
@@ -19,8 +21,10 @@ interface Props {
 
 export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipelineRunning }: Props) {
   const { t, locale } = useI18n();
+  const { canWrite } = useAuth();
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("");
+  const [supplierFilter, setSupplierFilter] = useState("");
   const [page, setPage] = useState(1);
   const [receiveTarget, setReceiveTarget] = useState<PurchaseOrderOut | null>(null);
   const [recvQty, setRecvQty] = useState("");
@@ -29,11 +33,17 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
   const [actionError, setActionError] = useState<string | null>(null);
   const [analyticsStale, setAnalyticsStale] = useState(false);
 
+  const suppliersQuery = useQuery({
+    queryKey: ["master-suppliers-filter"],
+    queryFn: () => fetchSuppliers(false),
+  });
+
   const poQuery = useQuery({
-    queryKey: ["purchase-orders", statusFilter, page],
+    queryKey: ["purchase-orders", statusFilter, supplierFilter, page],
     queryFn: () =>
       fetchPurchaseOrders({
         status: statusFilter || undefined,
+        supplier_id: supplierFilter ? Number(supplierFilter) : undefined,
         page,
         page_size: 15,
       }),
@@ -126,6 +136,22 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
               <option value="RECEIVED">RECEIVED</option>
               <option value="CANCELLED">CANCELLED</option>
             </select>
+            <select
+              aria-label="Filter by supplier"
+              value={supplierFilter}
+              onChange={(e) => {
+                setSupplierFilter(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <option value="">{t("suppliers.allSuppliers")}</option>
+              {(suppliersQuery.data ?? []).map((s) => (
+                <option key={s.supplier_id} value={s.supplier_id}>
+                  {s.supplier_name}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               onClick={() => poQuery.refetch()}
@@ -177,6 +203,7 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
                         </div>
                         <div className="max-w-[180px] truncate text-[11px] text-slate-500 dark:text-slate-400">
                           {po.product_name}
+                          {po.supplier_name ? ` · ${po.supplier_name}` : ""}
                         </div>
                       </td>
                       <td className="px-3 py-2.5">
@@ -203,7 +230,7 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
                         {po.actual_lead_time_days !== null ? `${po.actual_lead_time_days}d` : "—"}
                       </td>
                       <td className="px-3 py-2.5 text-right">
-                        {po.status === "OPEN" && (
+                        {po.status === "OPEN" && canWrite && (
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"

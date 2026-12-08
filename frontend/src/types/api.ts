@@ -234,6 +234,8 @@ export interface PurchaseOrderOut {
   product_id: number;
   sku_code: string | null;
   product_name: string | null;
+  supplier_id?: number | null;
+  supplier_name?: string | null;
   order_date: string;
   expected_date: string;
   received_date: string | null;

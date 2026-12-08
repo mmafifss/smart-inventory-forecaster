@@ -4,28 +4,35 @@ import { Download, Edit2, Plus, Power, Trash2, Upload } from "lucide-react";
 import {
   createMasterCategory,
   createMasterProduct,
+  createSupplier,
   deleteMasterCategory,
+  deleteSupplier,
   fetchMasterCategories,
   fetchProducts,
+  fetchSupplierScorecard,
+  fetchSuppliers,
   toggleMasterProductStatus,
   updateMasterCategory,
   updateMasterProduct,
+  updateSupplier,
   uploadImportCsv,
 } from "../api/client";
 import { useI18n } from "../i18n";
+import { useAuth } from "../lib/auth";
 import { formatCurrency } from "../lib/format";
-import type { CategoryOut, ImportSummaryResponse, ProductItem } from "../types/api";
+import type { CategoryOut, ImportSummaryResponse, ProductItem, SupplierOut } from "../types/api";
 import { CardSkeleton, ErrorBanner } from "../components/Skeleton";
 
 interface Props {
   currencyCode?: string;
 }
 
-type MasterTab = "products" | "categories" | "import";
+type MasterTab = "products" | "categories" | "suppliers" | "scorecard" | "import";
 
 export function MasterDataPage({ currencyCode = "USD" }: Props) {
   const queryClient = useQueryClient();
   const { t, locale } = useI18n();
+  const { canWrite } = useAuth();
   const [tab, setTab] = useState<MasterTab>("products");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -37,12 +44,22 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
   const [catName, setCatName] = useState("");
   const [catDesc, setCatDesc] = useState("");
 
+  // Supplier modal state
+  const [supModalOpen, setSupModalOpen] = useState(false);
+  const [editingSup, setEditingSup] = useState<SupplierOut | null>(null);
+  const [supCode, setSupCode] = useState("");
+  const [supName, setSupName] = useState("");
+  const [supEmail, setSupEmail] = useState("");
+  const [supPhone, setSupPhone] = useState("");
+  const [supLt, setSupLt] = useState("7");
+
   // Product modal state
   const [prodModalOpen, setProdModalOpen] = useState(false);
   const [editingProd, setEditingProd] = useState<ProductItem | null>(null);
   const [pSku, setPSku] = useState("");
   const [pName, setPName] = useState("");
   const [pCatId, setPCatId] = useState<number>(1);
+  const [pSupplierId, setPSupplierId] = useState<string>("");
   const [pCost, setPCost] = useState("10");
   const [pPrice, setPPrice] = useState("20");
   const [pStock, setPStock] = useState("50");
@@ -65,6 +82,72 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
     queryKey: ["master-products"],
     queryFn: () => fetchProducts({ page: 1, page_size: 200, include_inactive: true }),
   });
+
+  const supsQuery = useQuery({
+    queryKey: ["master-suppliers"],
+    queryFn: () => fetchSuppliers(true),
+  });
+
+  const scorecardQuery = useQuery({
+    queryKey: ["supplier-scorecard"],
+    queryFn: fetchSupplierScorecard,
+    enabled: tab === "scorecard",
+  });
+
+  const openNewSupplier = () => {
+    setEditingSup(null);
+    setSupCode("");
+    setSupName("");
+    setSupEmail("");
+    setSupPhone("");
+    setSupLt("7");
+    setSupModalOpen(true);
+  };
+
+  const openEditSupplier = (s: SupplierOut) => {
+    setEditingSup(s);
+    setSupCode(s.supplier_code);
+    setSupName(s.supplier_name);
+    setSupEmail(s.contact_email ?? "");
+    setSupPhone(s.contact_phone ?? "");
+    setSupLt(String(s.default_lead_time_days));
+    setSupModalOpen(true);
+  };
+
+  const saveSupplier = async () => {
+    setErrorMsg(null);
+    try {
+      const payload = {
+        supplier_code: supCode,
+        supplier_name: supName,
+        contact_email: supEmail || null,
+        contact_phone: supPhone || null,
+        default_lead_time_days: Number(supLt) || 7,
+      };
+      if (editingSup) {
+        await updateSupplier(editingSup.supplier_id, payload);
+      } else {
+        await createSupplier(payload);
+      }
+      setSupModalOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["master-suppliers"] });
+      queryClient.invalidateQueries({ queryKey: ["master-suppliers-filter"] });
+      queryClient.invalidateQueries({ queryKey: ["supplier-scorecard"] });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save supplier");
+    }
+  };
+
+  const handleDeactivateSupplier = async (s: SupplierOut) => {
+    setErrorMsg(null);
+    try {
+      await deleteSupplier(s.supplier_id);
+      queryClient.invalidateQueries({ queryKey: ["master-suppliers"] });
+      queryClient.invalidateQueries({ queryKey: ["master-suppliers-filter"] });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to deactivate supplier");
+    }
+  };
 
   const openNewCategory = () => {
     setEditingCat(null);
@@ -119,6 +202,7 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
     setPSku("");
     setPName("");
     setPCatId(firstActiveCat);
+    setPSupplierId("");
     setPCost("10");
     setPPrice("20");
     setPStock("50");
@@ -133,6 +217,7 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
     setPSku(p.sku_code);
     setPName(p.product_name);
     setPCatId(p.category_id ?? catsQuery.data?.[0]?.category_id ?? 1);
+    setPSupplierId(p.supplier_id ? String(p.supplier_id) : "");
     setPCost(String(p.unit_cost));
     setPPrice(String(p.selling_price));
     setPStock(String(p.current_stock));
@@ -148,6 +233,7 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
       sku_code: pSku,
       product_name: pName,
       category_id: pCatId,
+      supplier_id: pSupplierId ? Number(pSupplierId) : null,
       unit_cost: Number(pCost),
       selling_price: Number(pPrice),
       current_stock: Number(pStock),
@@ -227,6 +313,8 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
               [
                 ["products", t("master.tabProducts")],
                 ["categories", t("master.tabCategories")],
+                ["suppliers", t("suppliers.tabTitle")],
+                ["scorecard", t("suppliers.scorecardTab")],
                 ["import", t("master.tabImport")],
               ] as const
             ).map(([key, label]) => (
@@ -485,7 +573,237 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
             )}
           </div>
         )}
+
+        {tab === "suppliers" && (
+          <div className="mt-4 space-y-3">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={!canWrite}
+                onClick={openNewSupplier}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t("suppliers.addSupplier")}
+              </button>
+            </div>
+            {supsQuery.isLoading ? (
+              <CardSkeleton className="h-48" />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-xs dark:divide-slate-800">
+                  <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+                    <tr>
+                      <th className="px-3 py-2">Code</th>
+                      <th className="px-3 py-2">Name</th>
+                      <th className="px-3 py-2">Email</th>
+                      <th className="px-3 py-2">Phone</th>
+                      <th className="px-3 py-2 text-right">Default LT</th>
+                      <th className="px-3 py-2 text-right">SKUs</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {(supsQuery.data ?? []).map((s) => (
+                      <tr key={s.supplier_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td className="px-3 py-2 font-mono font-semibold">{s.supplier_code}</td>
+                        <td className="px-3 py-2 font-medium">{s.supplier_name}</td>
+                        <td className="px-3 py-2 text-slate-500 dark:text-slate-400">
+                          {s.contact_email ?? "—"}
+                        </td>
+                        <td className="px-3 py-2 text-slate-500 dark:text-slate-400">
+                          {s.contact_phone ?? "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{s.default_lead_time_days}d</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{s.sku_count}</td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              s.is_active
+                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                            }`}
+                          >
+                            {s.is_active ? "ACTIVE" : "INACTIVE"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <div className="inline-flex gap-1.5">
+                            <button
+                              type="button"
+                              disabled={!canWrite}
+                              onClick={() => openEditSupplier(s)}
+                              className="rounded border border-slate-300 p-1 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                            >
+                              <Edit2 className="h-3 w-3" />
+                            </button>
+                            {s.is_active && (
+                              <button
+                                type="button"
+                                disabled={!canWrite}
+                                onClick={() => handleDeactivateSupplier(s)}
+                                className="rounded border border-red-200 p-1 text-red-600 hover:bg-red-50 disabled:opacity-40 dark:border-red-900 dark:hover:bg-red-950/40"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "scorecard" && (
+          <div className="mt-4">
+            {scorecardQuery.isLoading ? (
+              <CardSkeleton className="h-48" />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-xs dark:divide-slate-800">
+                  <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+                    <tr>
+                      <th className="px-3 py-2">Supplier</th>
+                      <th className="px-3 py-2 text-right">SKUs</th>
+                      <th className="px-3 py-2 text-right">Recv / Open POs</th>
+                      <th className="px-3 py-2 text-right">{t("suppliers.onTime")}</th>
+                      <th className="px-3 py-2 text-right">{t("suppliers.inFull")}</th>
+                      <th className="px-3 py-2 text-right">{t("suppliers.otif")}</th>
+                      <th className="px-3 py-2 text-right">{t("suppliers.avgDelay")}</th>
+                      <th className="px-3 py-2 text-right">Avg LT</th>
+                      <th className="px-3 py-2 text-right">{t("suppliers.totalSpend")}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {(scorecardQuery.data ?? []).map((sc) => {
+                      const otif = sc.otif_rate_pct;
+                      const badgeCls =
+                        otif === null
+                          ? "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                          : otif >= 90
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          : otif >= 75
+                          ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                          : "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300";
+                      return (
+                        <tr key={sc.supplier_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                          <td className="px-3 py-2">
+                            <span className="font-mono font-semibold">{sc.supplier_code}</span>{" "}
+                            <span className="text-slate-700 dark:text-slate-300">{sc.supplier_name}</span>
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">{sc.active_sku_count}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {sc.total_received_pos} / {sc.open_pos}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {sc.on_time_rate_pct !== null ? `${sc.on_time_rate_pct.toFixed(1)}%` : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {sc.in_full_rate_pct !== null ? `${sc.in_full_rate_pct.toFixed(1)}%` : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${badgeCls}`}>
+                              {otif !== null ? `${otif.toFixed(1)}%` : "—"}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {sc.avg_delay_days !== null ? `${sc.avg_delay_days.toFixed(1)}d` : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {sc.avg_actual_lead_time !== null
+                              ? `${sc.avg_actual_lead_time.toFixed(1)}d`
+                              : `${sc.default_lead_time_days}d`}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums font-medium">
+                            {formatCurrency(sc.total_spend, currencyCode, locale)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {supModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
+            <h3 className="text-sm font-bold">
+              {editingSup ? "Edit Supplier" : "New Supplier"}
+            </h3>
+            <div className="mt-3 space-y-3 text-xs">
+              <div>
+                <label className="block font-medium">Code</label>
+                <input
+                  value={supCode}
+                  onChange={(e) => setSupCode(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Name</label>
+                <input
+                  value={supName}
+                  onChange={(e) => setSupName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Contact Email</label>
+                <input
+                  type="email"
+                  value={supEmail}
+                  onChange={(e) => setSupEmail(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Contact Phone</label>
+                <input
+                  value={supPhone}
+                  onChange={(e) => setSupPhone(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Default Lead Time (days)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={45}
+                  value={supLt}
+                  onChange={(e) => setSupLt(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setSupModalOpen(false)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 dark:border-slate-700"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={saveSupplier}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white"
+              >
+                {t("common.save")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {catModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
@@ -575,6 +893,23 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
                   onChange={(e) => setPName(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
                 />
+              </div>
+              <div className="col-span-2">
+                <label className="block font-medium">{t("suppliers.tabTitle")}</label>
+                <select
+                  value={pSupplierId}
+                  onChange={(e) => setPSupplierId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <option value="">—</option>
+                  {(supsQuery.data ?? [])
+                    .filter((s) => s.is_active)
+                    .map((s) => (
+                      <option key={s.supplier_id} value={String(s.supplier_id)}>
+                        {s.supplier_name}
+                      </option>
+                    ))}
+                </select>
               </div>
               <div>
                 <label className="block font-medium">Unit Cost</label>
