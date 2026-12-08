@@ -1,0 +1,661 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Edit2, Plus, Power, Trash2, Upload } from "lucide-react";
+import {
+  createMasterCategory,
+  createMasterProduct,
+  deleteMasterCategory,
+  fetchMasterCategories,
+  fetchProducts,
+  toggleMasterProductStatus,
+  updateMasterCategory,
+  updateMasterProduct,
+  uploadImportCsv,
+} from "../api/client";
+import { useI18n } from "../i18n";
+import { formatCurrency } from "../lib/format";
+import type { CategoryOut, ImportSummaryResponse, ProductItem } from "../types/api";
+import { CardSkeleton, ErrorBanner } from "../components/Skeleton";
+
+interface Props {
+  currencyCode?: string;
+}
+
+type MasterTab = "products" | "categories" | "import";
+
+export function MasterDataPage({ currencyCode = "USD" }: Props) {
+  const queryClient = useQueryClient();
+  const { t, locale } = useI18n();
+  const [tab, setTab] = useState<MasterTab>("products");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  // Category modal state
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [editingCat, setEditingCat] = useState<CategoryOut | null>(null);
+  const [catCode, setCatCode] = useState("");
+  const [catName, setCatName] = useState("");
+  const [catDesc, setCatDesc] = useState("");
+
+  // Product modal state
+  const [prodModalOpen, setProdModalOpen] = useState(false);
+  const [editingProd, setEditingProd] = useState<ProductItem | null>(null);
+  const [pSku, setPSku] = useState("");
+  const [pName, setPName] = useState("");
+  const [pCatId, setPCatId] = useState<number>(1);
+  const [pCost, setPCost] = useState("10");
+  const [pPrice, setPPrice] = useState("20");
+  const [pStock, setPStock] = useState("50");
+  const [pLt, setPLt] = useState("7");
+  const [pMoq, setPMoq] = useState("1");
+  const [pMult, setPMult] = useState("1");
+
+  // CSV Import state
+  const [importKind, setImportKind] = useState<"products" | "daily-sales">("products");
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importRes, setImportRes] = useState<ImportSummaryResponse | null>(null);
+  const [importing, setImporting] = useState(false);
+
+  const catsQuery = useQuery({
+    queryKey: ["master-categories"],
+    queryFn: () => fetchMasterCategories(true),
+  });
+
+  const prodsQuery = useQuery({
+    queryKey: ["master-products"],
+    queryFn: () => fetchProducts({ page: 1, page_size: 200, include_inactive: true }),
+  });
+
+  const openNewCategory = () => {
+    setEditingCat(null);
+    setCatCode("");
+    setCatName("");
+    setCatDesc("");
+    setCatModalOpen(true);
+  };
+
+  const openEditCategory = (c: CategoryOut) => {
+    setEditingCat(c);
+    setCatCode(c.code);
+    setCatName(c.name);
+    setCatDesc(c.description ?? "");
+    setCatModalOpen(true);
+  };
+
+  const saveCategory = async () => {
+    setErrorMsg(null);
+    try {
+      if (editingCat) {
+        await updateMasterCategory(editingCat.category_id, {
+          code: catCode,
+          name: catName,
+          description: catDesc || null,
+        });
+      } else {
+        await createMasterCategory({ code: catCode, name: catName, description: catDesc || null });
+      }
+      setCatModalOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["master-categories"] });
+      queryClient.invalidateQueries({ queryKey: ["master-products"] });
+      queryClient.invalidateQueries({ queryKey: ["product-categories"] });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save category");
+    }
+  };
+
+  const handleDeactivateCategory = async (cid: number) => {
+    setErrorMsg(null);
+    try {
+      await deleteMasterCategory(cid);
+      queryClient.invalidateQueries({ queryKey: ["master-categories"] });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to deactivate category");
+    }
+  };
+
+  const openNewProduct = () => {
+    const firstActiveCat = catsQuery.data?.find((c) => c.is_active)?.category_id ?? 1;
+    setEditingProd(null);
+    setPSku("");
+    setPName("");
+    setPCatId(firstActiveCat);
+    setPCost("10");
+    setPPrice("20");
+    setPStock("50");
+    setPLt("7");
+    setPMoq("1");
+    setPMult("1");
+    setProdModalOpen(true);
+  };
+
+  const openEditProduct = (p: ProductItem) => {
+    setEditingProd(p);
+    setPSku(p.sku_code);
+    setPName(p.product_name);
+    setPCatId(p.category_id ?? catsQuery.data?.[0]?.category_id ?? 1);
+    setPCost(String(p.unit_cost));
+    setPPrice(String(p.selling_price));
+    setPStock(String(p.current_stock));
+    setPLt(String(p.lead_time_days));
+    setPMoq(String(p.min_order_qty));
+    setPMult(String(p.order_multiple));
+    setProdModalOpen(true);
+  };
+
+  const saveProduct = async () => {
+    setErrorMsg(null);
+    const body = {
+      sku_code: pSku,
+      product_name: pName,
+      category_id: pCatId,
+      unit_cost: Number(pCost),
+      selling_price: Number(pPrice),
+      current_stock: Number(pStock),
+      lead_time_days: Number(pLt),
+      min_order_qty: Number(pMoq),
+      order_multiple: Number(pMult),
+    };
+    try {
+      if (editingProd) {
+        await updateMasterProduct(editingProd.product_id, body);
+      } else {
+        await createMasterProduct(body);
+      }
+      setProdModalOpen(false);
+      setInfoMsg("Product saved. Re-run pipeline to update forecasts.");
+      queryClient.invalidateQueries({ queryKey: ["master-products"] });
+      queryClient.invalidateQueries({ queryKey: ["products-table"] });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save product");
+    }
+  };
+
+  const handleToggleProduct = async (p: ProductItem) => {
+    setErrorMsg(null);
+    try {
+      await toggleMasterProductStatus(p.product_id, !(p.is_active ?? true));
+      queryClient.invalidateQueries({ queryKey: ["master-products"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to toggle product status");
+    }
+  };
+
+  const handleUpload = async (dryRun: boolean) => {
+    if (!importFile) return;
+    setImporting(true);
+    setErrorMsg(null);
+    setImportRes(null);
+    try {
+      const res = await uploadImportCsv(importKind, importFile, dryRun);
+      setImportRes(res);
+      if (!dryRun && res.rows_failed === 0) {
+        queryClient.invalidateQueries({ queryKey: ["master-products"] });
+        queryClient.invalidateQueries({ queryKey: ["master-categories"] });
+        queryClient.invalidateQueries({ queryKey: ["products-table"] });
+      }
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "CSV upload failed");
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {errorMsg && <ErrorBanner message={errorMsg} />}
+      {infoMsg && (
+        <div className="flex items-center justify-between rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300">
+          <span>{infoMsg}</span>
+          <button type="button" onClick={() => setInfoMsg(null)} className="underline">
+            {t("common.dismiss")}
+          </button>
+        </div>
+      )}
+
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              {t("master.title")}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{t("master.subtitle")}</p>
+          </div>
+
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
+            {(
+              [
+                ["products", t("master.tabProducts")],
+                ["categories", t("master.tabCategories")],
+                ["import", t("master.tabImport")],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={`rounded-md px-3 py-1.5 font-medium ${
+                  tab === key
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {tab === "products" && (
+          <div className="mt-4 space-y-3">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={openNewProduct}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t("master.addProduct")}
+              </button>
+            </div>
+            {prodsQuery.isLoading ? (
+              <CardSkeleton className="h-64" />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-xs dark:divide-slate-800">
+                  <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+                    <tr>
+                      <th className="px-3 py-2">SKU</th>
+                      <th className="px-3 py-2">Name</th>
+                      <th className="px-3 py-2">Category</th>
+                      <th className="px-3 py-2 text-right">Cost</th>
+                      <th className="px-3 py-2 text-right">Price</th>
+                      <th className="px-3 py-2 text-right">Stock</th>
+                      <th className="px-3 py-2 text-right">LT</th>
+                      <th className="px-3 py-2 text-right">Pack</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {(prodsQuery.data?.items ?? []).map((p) => (
+                      <tr key={p.product_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td className="px-3 py-2 font-mono font-semibold">{p.sku_code}</td>
+                        <td className="max-w-[180px] truncate px-3 py-2">{p.product_name}</td>
+                        <td className="px-3 py-2">{p.category}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {formatCurrency(p.unit_cost, currencyCode, locale)}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {formatCurrency(p.selling_price, currencyCode, locale)}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{p.current_stock}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{p.lead_time_days}d</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{p.order_multiple}</td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              p.is_active !== false
+                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                            }`}
+                          >
+                            {p.is_active !== false ? "ACTIVE" : "INACTIVE"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <div className="inline-flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditProduct(p)}
+                              aria-label={`Edit ${p.sku_code}`}
+                              className="rounded border border-slate-300 p-1 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                            >
+                              <Edit2 className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleProduct(p)}
+                              aria-label={`Toggle ${p.sku_code}`}
+                              className="rounded border border-slate-300 p-1 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                            >
+                              <Power className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "categories" && (
+          <div className="mt-4 space-y-3">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={openNewCategory}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t("master.addCategory")}
+              </button>
+            </div>
+            {catsQuery.isLoading ? (
+              <CardSkeleton className="h-48" />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-xs dark:divide-slate-800">
+                  <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+                    <tr>
+                      <th className="px-3 py-2">Code</th>
+                      <th className="px-3 py-2">Name</th>
+                      <th className="px-3 py-2">Description</th>
+                      <th className="px-3 py-2 text-right">Active SKUs</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {(catsQuery.data ?? []).map((c) => (
+                      <tr key={c.category_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td className="px-3 py-2 font-mono font-semibold">{c.code}</td>
+                        <td className="px-3 py-2 font-medium">{c.name}</td>
+                        <td className="px-3 py-2 text-slate-500 dark:text-slate-400">
+                          {c.description ?? "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{c.sku_count}</td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              c.is_active
+                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                            }`}
+                          >
+                            {c.is_active ? "ACTIVE" : "INACTIVE"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <div className="inline-flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditCategory(c)}
+                              className="rounded border border-slate-300 p-1 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                            >
+                              <Edit2 className="h-3 w-3" />
+                            </button>
+                            {c.is_active && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeactivateCategory(c.category_id)}
+                                className="rounded border border-red-200 p-1 text-red-600 hover:bg-red-50 dark:border-red-900 dark:hover:bg-red-950"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "import" && (
+          <div className="mt-4 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                aria-label="Import kind"
+                value={importKind}
+                onChange={(e) => {
+                  setImportKind(e.target.value as "products" | "daily-sales");
+                  setImportRes(null);
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+              >
+                <option value="products">Products CSV</option>
+                <option value="daily-sales">Daily Sales CSV</option>
+              </select>
+
+              <a
+                href={`/api/imports/templates/${importKind === "products" ? "products" : "daily_sales"}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Template
+              </a>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                type="file"
+                accept=".csv"
+                onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+                className="text-xs"
+              />
+              <button
+                type="button"
+                disabled={!importFile || importing}
+                onClick={() => handleUpload(true)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                Dry Run
+              </button>
+              <button
+                type="button"
+                disabled={!importFile || importing}
+                onClick={() => handleUpload(false)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-700 disabled:opacity-40"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {importing ? "Uploading..." : "Import CSV"}
+              </button>
+            </div>
+
+            {importRes && (
+              <div
+                className={`rounded-xl border p-4 ${
+                  importRes.rows_failed > 0
+                    ? "border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30"
+                    : "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30"
+                }`}
+              >
+                <p className="font-semibold">
+                  {importRes.dry_run ? "[DRY RUN] " : ""}
+                  Total: {importRes.rows_total} · Upserted: {importRes.rows_inserted_or_updated} ·
+                  Failed: {importRes.rows_failed}
+                </p>
+                {importRes.errors.length > 0 && (
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-red-700 dark:text-red-300">
+                    {importRes.errors.slice(0, 15).map((e, i) => (
+                      <li key={i}>
+                        Row {e.row} ({e.field}): {e.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {catModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
+            <h3 className="text-sm font-bold">
+              {editingCat ? "Edit Category" : "New Category"}
+            </h3>
+            <div className="mt-3 space-y-3 text-xs">
+              <div>
+                <label className="block font-medium">Code</label>
+                <input
+                  value={catCode}
+                  onChange={(e) => setCatCode(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Name</label>
+                <input
+                  value={catName}
+                  onChange={(e) => setCatName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Description</label>
+                <input
+                  value={catDesc}
+                  onChange={(e) => setCatDesc(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setCatModalOpen(false)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 dark:border-slate-700"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={saveCategory}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white"
+              >
+                {t("common.save")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {prodModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
+            <h3 className="text-sm font-bold">{editingProd ? "Edit SKU" : "New SKU"}</h3>
+            <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-medium">SKU Code</label>
+                <input
+                  value={pSku}
+                  onChange={(e) => setPSku(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Category</label>
+                <select
+                  value={pCatId}
+                  onChange={(e) => setPCatId(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                >
+                  {(catsQuery.data ?? [])
+                    .filter((c) => c.is_active)
+                    .map((c) => (
+                      <option key={c.category_id} value={c.category_id}>
+                        {c.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="col-span-2">
+                <label className="block font-medium">Product Name</label>
+                <input
+                  value={pName}
+                  onChange={(e) => setPName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Unit Cost</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={pCost}
+                  onChange={(e) => setPCost(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Selling Price</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={pPrice}
+                  onChange={(e) => setPPrice(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Current Stock</label>
+                <input
+                  type="number"
+                  value={pStock}
+                  onChange={(e) => setPStock(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Lead Time (days)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={45}
+                  value={pLt}
+                  onChange={(e) => setPLt(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">MOQ</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={pMoq}
+                  onChange={(e) => setPMoq(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-medium">Pack Size (Multiple)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={pMult}
+                  onChange={(e) => setPMult(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setProdModalOpen(false)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 dark:border-slate-700"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={saveProduct}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white"
+              >
+                {t("common.save")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

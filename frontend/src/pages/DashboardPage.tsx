@@ -22,14 +22,19 @@ import { LeadTimePanel } from "../components/LeadTimePanel";
 import { PrPlannerDrawer } from "../components/PrPlannerDrawer";
 import { RestockTable } from "../components/RestockTable";
 import { WhatIfSimulator } from "../components/WhatIfSimulator";
+import { MasterDataPage } from "./MasterDataPage";
+import { PipelinePage } from "./PipelinePage";
 import { PurchaseOrdersPage } from "./PurchaseOrdersPage";
+import { SettingsPage } from "./SettingsPage";
+
+type ActiveView = "dashboard" | "purchase-orders" | "master-data" | "pipeline" | "settings";
 
 export function DashboardPage() {
   const queryClient = useQueryClient();
   const { t, locale, setLocale } = useI18n();
   const { mode, setMode } = useTheme();
 
-  const [activeView, setActiveView] = useState<"dashboard" | "purchase-orders">("dashboard");
+  const [activeView, setActiveView] = useState<ActiveView>("dashboard");
   const [plannerOpen, setPlannerOpen] = useState(false);
 
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
@@ -234,6 +239,39 @@ export function DashboardPage() {
               >
                 {t("nav.purchaseOrders")} ({summaryQuery.data?.open_po_count ?? 0})
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveView("master-data")}
+                className={`rounded-md px-3 py-1.5 font-medium ${
+                  activeView === "master-data"
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                }`}
+              >
+                {t("nav.masterData")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView("pipeline")}
+                className={`rounded-md px-3 py-1.5 font-medium ${
+                  activeView === "pipeline"
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                }`}
+              >
+                {t("nav.pipeline")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView("settings")}
+                className={`rounded-md px-3 py-1.5 font-medium ${
+                  activeView === "settings"
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                }`}
+              >
+                {t("nav.settings")}
+              </button>
             </nav>
 
             <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
@@ -299,6 +337,15 @@ export function DashboardPage() {
         {activeView === "purchase-orders" ? (
           <PurchaseOrdersPage
             currencyCode={currencyCode}
+            onRunPipeline={handleRunPipeline}
+            isPipelineRunning={activeRunId !== null}
+          />
+        ) : activeView === "master-data" ? (
+          <MasterDataPage currencyCode={currencyCode} />
+        ) : activeView === "pipeline" ? (
+          <PipelinePage />
+        ) : activeView === "settings" ? (
+          <SettingsPage
             onRunPipeline={handleRunPipeline}
             isPipelineRunning={activeRunId !== null}
           />
