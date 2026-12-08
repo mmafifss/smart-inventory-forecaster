@@ -21,11 +21,13 @@ export function ReportsPage() {
     const url = URL.createObjectURL(blob);
     if (format === "html") {
       window.open(url, "_blank", "noopener");
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } else {
       const a = document.createElement("a");
       a.href = url;
       a.download = `sdife_executive_report_${reportQuery.data?.as_of_date ?? "latest"}.csv`;
       a.click();
+      URL.revokeObjectURL(url);
     }
   }
 

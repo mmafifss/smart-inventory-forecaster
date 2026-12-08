@@ -48,6 +48,8 @@ export function InventoryOpsPage({ currencyCode = "USD" }: Props) {
   const [bLot, setBLot] = useState("");
   const [bQty, setBQty] = useState("10");
   const [bExpiry, setBExpiry] = useState("2027-01-15");
+  const [consumeTarget, setConsumeTarget] = useState<{ batch_id: number; lot_code: string; maxQty: number } | null>(null);
+  const [consumeQty, setConsumeQty] = useState("1");
 
   const recsQuery = useQuery({
     queryKey: ["transfer-recommendations"],
@@ -107,14 +109,13 @@ export function InventoryOpsPage({ currencyCode = "USD" }: Props) {
     }
   }
 
-  async function handleConsumeBatch(batchId: number, maxQty: number) {
-    const raw = window.prompt(`Consume units from batch #${batchId} (max ${maxQty}):`, "1");
-    if (!raw) return;
-    const n = Math.max(1, Math.min(maxQty, Number(raw) || 0));
-    if (!n) return;
+  async function handleConfirmConsume() {
+    if (!consumeTarget) return;
+    const n = Math.max(1, Math.min(consumeTarget.maxQty, Number(consumeQty) || 0));
     setErrorMsg(null);
     try {
-      await consumeBatch(batchId, n);
+      await consumeBatch(consumeTarget.batch_id, n);
+      setConsumeTarget(null);
       invalidateAll();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to consume batch");
@@ -304,7 +305,10 @@ export function InventoryOpsPage({ currencyCode = "USD" }: Props) {
                           {canWrite && (
                             <button
                               type="button"
-                              onClick={() => handleConsumeBatch(b.batch_id, b.quantity)}
+                              onClick={() => {
+                                setConsumeTarget({ batch_id: b.batch_id, lot_code: b.lot_code, maxQty: b.quantity });
+                                setConsumeQty("1");
+                              }}
                               className="rounded border border-slate-300 px-2 py-1 text-[11px] hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
                             >
                               {t("batches.consume")}
@@ -667,6 +671,45 @@ export function InventoryOpsPage({ currencyCode = "USD" }: Props) {
                 className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white disabled:opacity-50"
               >
                 {t("common.save")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {consumeTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              {t("batches.consumeTitle")} ({consumeTarget.lot_code})
+            </h3>
+            <div className="mt-3 text-xs">
+              <label className="block font-medium text-slate-700 dark:text-slate-300">
+                {t("batches.consumeQty")} (max {consumeTarget.maxQty})
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={consumeTarget.maxQty}
+                value={consumeQty}
+                onChange={(e) => setConsumeQty(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </div>
+            <div className="mt-4 flex justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setConsumeTarget(null)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 dark:border-slate-700"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmConsume}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-700"
+              >
+                {t("batches.consume")}
               </button>
             </div>
           </div>

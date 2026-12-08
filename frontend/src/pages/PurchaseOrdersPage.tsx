@@ -1,11 +1,15 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Play, RefreshCw, XCircle } from "lucide-react";
+import { Check, Play, Plus, RefreshCw, XCircle } from "lucide-react";
 import {
   approvePurchaseOrder,
   cancelPurchaseOrder,
+  createPurchaseOrders,
+  fetchProducts,
+  fetchProductSourcing,
   fetchPurchaseOrders,
   fetchSuppliers,
+  fetchWarehouses,
   receivePurchaseOrder,
   rejectPurchaseOrder,
 } from "../api/client";
@@ -36,6 +40,35 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [analyticsStale, setAnalyticsStale] = useState(false);
+
+  // Reject PO modal state
+  const [rejectTarget, setRejectTarget] = useState<PurchaseOrderOut | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+
+  // Manual Create PO modal state
+  const [newPoOpen, setNewPoOpen] = useState(false);
+  const [newPoProdId, setNewPoProdId] = useState<string>("");
+  const [newPoSupId, setNewPoSupId] = useState<string>("");
+  const [newPoWhId, setNewPoWhId] = useState<string>("");
+  const [newPoQty, setNewPoQty] = useState<string>("10");
+
+  const prodsQuery = useQuery({
+    queryKey: ["all-products-selector"],
+    queryFn: () => fetchProducts({ page: 1, page_size: 200 }),
+    enabled: newPoOpen,
+  });
+
+  const whQuery = useQuery({
+    queryKey: ["master-warehouses"],
+    queryFn: () => fetchWarehouses(false),
+    enabled: newPoOpen,
+  });
+
+  const sourcingQuery = useQuery({
+    queryKey: ["product-sourcing", Number(newPoProdId)],
+    queryFn: () => fetchProductSourcing(Number(newPoProdId)),
+    enabled: newPoOpen && Number(newPoProdId) > 0,
+  });
 
   const suppliersQuery = useQuery({
     queryKey: ["master-suppliers-filter"],
@@ -106,15 +139,40 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
     }
   };
 
-  const handleReject = async (poId: number) => {
-    const reason = window.prompt("Rejection reason (optional):") ?? undefined;
+  const handleConfirmReject = async () => {
+    if (!rejectTarget) return;
     setActionError(null);
     try {
-      await rejectPurchaseOrder(poId, reason);
+      await rejectPurchaseOrder(rejectTarget.po_id, rejectReason.trim() || undefined);
+      setRejectTarget(null);
+      setRejectReason("");
       queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : "Failed to reject PO");
+    }
+  };
+
+  const handleCreateManualPo = async () => {
+    if (!newPoProdId) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await createPurchaseOrders([
+        {
+          product_id: Number(newPoProdId),
+          quantity: Math.max(1, Number(newPoQty) || 1),
+          warehouse_id: newPoWhId ? Number(newPoWhId) : null,
+          supplier_id: newPoSupId ? Number(newPoSupId) : null,
+        },
+      ]);
+      setNewPoOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Failed to create PO");
+    } finally {
+      setActionBusy(false);
     }
   };
 
@@ -193,6 +251,22 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
               <RefreshCw className="h-3.5 w-3.5" />
               {t("po.refresh")}
             </button>
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNewPoProdId("");
+                  setNewPoSupId("");
+                  setNewPoWhId("");
+                  setNewPoQty("10");
+                  setNewPoOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t("po.newPo")}
+              </button>
+            )}
           </div>
         </div>
 
@@ -278,7 +352,10 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleReject(po.po_id)}
+                              onClick={() => {
+                                setRejectTarget(po);
+                                setRejectReason("");
+                              }}
                               className="inline-flex items-center gap-1 rounded border border-red-300 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
                             >
                               <XCircle className="h-3 w-3" />
@@ -410,6 +487,133 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
                 className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
               >
                 {actionBusy ? "Saving..." : "Confirm Receive"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              {t("po.rejectTitle")} #{rejectTarget.po_id}
+            </h3>
+            <div className="mt-3 text-xs">
+              <label className="block font-medium text-slate-700 dark:text-slate-300">
+                {t("po.rejectReason")}
+              </label>
+              <input
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </div>
+            <div className="mt-4 flex justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 dark:border-slate-700"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmReject}
+                className="rounded-lg bg-red-600 px-3 py-1.5 font-medium text-white hover:bg-red-700"
+              >
+                {t("po.reject")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {newPoOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              {t("po.newPo")}
+            </h3>
+            <div className="mt-3 space-y-3 text-xs">
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300">Product SKU</label>
+                <select
+                  value={newPoProdId}
+                  onChange={(e) => {
+                    setNewPoProdId(e.target.value);
+                    setNewPoSupId("");
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <option value="">Select SKU...</option>
+                  {(prodsQuery.data?.items ?? []).map((p) => (
+                    <option key={p.product_id} value={String(p.product_id)}>
+                      {p.sku_code} — {p.product_name} (MOQ {p.min_order_qty}, mult {p.order_multiple})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300">Supplier</label>
+                <select
+                  value={newPoSupId}
+                  onChange={(e) => setNewPoSupId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <option value="">Default Product Supplier</option>
+                  {(sourcingQuery.data?.offers ?? []).map((o) => (
+                    <option key={o.supplier_id} value={String(o.supplier_id)}>
+                      {o.supplier_name} ({formatCurrency(o.unit_cost, currencyCode, locale)} · LT {o.lead_time_days}d)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300">
+                    {t("po.targetWarehouse")}
+                  </label>
+                  <select
+                    value={newPoWhId}
+                    onChange={(e) => setNewPoWhId(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    <option value="">Default</option>
+                    {(whQuery.data ?? []).map((w) => (
+                      <option key={w.warehouse_id} value={String(w.warehouse_id)}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300">Quantity</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={newPoQty}
+                    onChange={(e) => setNewPoQty(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setNewPoOpen(false)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 dark:border-slate-700"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy || !newPoProdId}
+                onClick={handleCreateManualPo}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {t("common.save")}
               </button>
             </div>
           </div>

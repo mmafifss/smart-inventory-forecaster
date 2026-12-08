@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Download, ShoppingCart, X } from "lucide-react";
-import { createPurchaseOrders, planPurchaseRequisition } from "../api/client";
+import { createPurchaseOrders, fetchWarehouses, planPurchaseRequisition } from "../api/client";
 import { useI18n } from "../i18n";
 import { buildApprovedPlanCsv, formatCurrency } from "../lib/format";
 import type { PlanResponse } from "../types/api";
@@ -17,11 +18,18 @@ export function PrPlannerDrawer({ open, currencyCode = "USD", onClose, onCreated
   const { t, locale } = useI18n();
   const [budgetStr, setBudgetStr] = useState("50000");
   const [strategy, setStrategy] = useState<"GREEDY" | "VALUE_PER_DOLLAR">("GREEDY");
+  const [targetWhId, setTargetWhId] = useState<string>("");
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+
+  const whQuery = useQuery({
+    queryKey: ["master-warehouses-planner"],
+    queryFn: () => fetchWarehouses(false),
+    enabled: open,
+  });
 
   if (!open) return null;
 
@@ -62,6 +70,7 @@ export function PrPlannerDrawer({ open, currencyCode = "USD", onClose, onCreated
       const items = plan.approved.map((a) => ({
         product_id: a.product_id,
         quantity: a.approved_qty ?? a.recommended_order_qty,
+        warehouse_id: targetWhId ? Number(targetWhId) : null,
       }));
       const created = await createPurchaseOrders(items);
       setConfirmOpen(false);
@@ -134,6 +143,27 @@ export function PrPlannerDrawer({ open, currencyCode = "USD", onClose, onCreated
               >
                 <option value="GREEDY">{t("planner.greedy")}</option>
                 <option value="VALUE_PER_DOLLAR">{t("planner.valuePerDollar")}</option>
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="pr-wh-select"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                {t("po.targetWarehouse")}
+              </label>
+              <select
+                id="pr-wh-select"
+                value={targetWhId}
+                onChange={(e) => setTargetWhId(e.target.value)}
+                className="mt-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="">Default</option>
+                {(whQuery.data ?? []).map((w) => (
+                  <option key={w.warehouse_id} value={String(w.warehouse_id)}>
+                    {w.name}
+                  </option>
+                ))}
               </select>
             </div>
             <button

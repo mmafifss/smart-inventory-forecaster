@@ -181,7 +181,7 @@ export function fetchPurchaseOrders(params: {
 }
 
 export function createPurchaseOrders(
-  items: { product_id: number; quantity: number }[]
+  items: { product_id: number; quantity: number; warehouse_id?: number | null; supplier_id?: number | null }[]
 ): Promise<PurchaseOrderOut[]> {
   return requestJson<PurchaseOrderOut[]>("/api/purchase-orders", {
     method: "POST",
