@@ -16,5 +16,45 @@ services:
       timeout: 5s
       retries: 10
 
+  bootstrap:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-sdife}:${POSTGRES_PASSWORD:-sdife_password}@db:5432/${POSTGRES_DB:-sdife}
+      SEED: ${SEED:-42}
+    command: >
+      sh -c "python database/seed.py --if-empty && python -m analytics_engine.run_pipeline"
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-sdife}:${POSTGRES_PASSWORD:-sdife_password}@db:5432/${POSTGRES_DB:-sdife}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      CURRENCY_CODE: ${CURRENCY_CODE:-USD}
+      SEED: ${SEED:-42}
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
 volumes:
   pgdata:
