@@ -21,14 +21,30 @@ def _priority_key(item: dict[str, Any]) -> tuple:
     )
 
 
-def plan(candidates: list[dict[str, Any]], budget: float) -> dict[str, Any]:
-    """Allocate a purchase budget greedily across candidate SKUs needing reorder."""
+def _value_per_dollar_key(item: dict[str, Any]) -> tuple:
+    qty = max(1, int(item.get("recommended_order_qty") or 1))
+    uc = float(item.get("unit_cost") or 0.0)
+    sp = float(item.get("selling_price") or 0.0)
+    shortfall = float(item.get("shortfall") or 0.0)
+    risk = str(item.get("risk_status") or "HEALTHY")
+    prevented_val = shortfall * sp if risk == "CRITICAL" else qty * max(0.0, sp - uc) * 0.5
+    ratio = prevented_val / max(1e-6, qty * uc)
+    return (
+        -round(ratio, 6),
+        RISK_PRIORITY.get(risk, 9),
+        str(item.get("sku_code") or ""),
+    )
+
+
+def plan(candidates: list[dict[str, Any]], budget: float, strategy: str = "GREEDY") -> dict[str, Any]:
+    """Allocate a purchase budget across candidate SKUs needing reorder."""
     if budget < 0:
         raise ValueError("budget must be >= 0")
 
+    key_fn = _value_per_dollar_key if str(strategy).upper() == "VALUE_PER_DOLLAR" else _priority_key
     ordered = sorted(
         [c for c in candidates if int(c.get("recommended_order_qty") or 0) > 0],
-        key=_priority_key,
+        key=key_fn,
     )
 
     remaining = float(budget)

@@ -229,6 +229,7 @@ class PurchaseOrderItemIn(BaseModel):
     product_id: int
     quantity: int = Field(gt=0)
     warehouse_id: int | None = None
+    supplier_id: int | None = None
 
 
 class PurchaseOrderCreateRequest(BaseModel):
@@ -252,6 +253,13 @@ class PurchaseOrderOut(BaseModel):
     unit_cost: float
     status: str
     actual_lead_time_days: int | None = None
+    approved_by: str | None = None
+    approved_at: dt.datetime | None = None
+    rejection_reason: str | None = None
+
+
+class PurchaseOrderRejectRequest(BaseModel):
+    reason: str | None = None
 
 
 class PurchaseOrderListResponse(BaseModel):
@@ -303,6 +311,7 @@ class ProductLeadTimeResponse(BaseModel):
 
 class PlanRequest(BaseModel):
     budget: float = Field(ge=0.0)
+    strategy: Literal["GREEDY", "VALUE_PER_DOLLAR"] = "GREEDY"
 
 
 class PlannedItemOut(BaseModel):

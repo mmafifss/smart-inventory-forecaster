@@ -63,6 +63,13 @@ CROSS JOIN LATERAL (
 ) s2
 ON CONFLICT (product_id, supplier_id) DO NOTHING;
 
+DROP VIEW IF EXISTS v_on_order;
+ALTER TABLE purchase_orders ALTER COLUMN status TYPE VARCHAR(24);
+CREATE OR REPLACE VIEW v_on_order AS
+SELECT product_id, COALESCE(SUM(quantity_ordered - quantity_received), 0)::INTEGER AS on_order_qty
+FROM purchase_orders
+WHERE status = 'OPEN'
+GROUP BY product_id;
 ALTER TABLE purchase_orders DROP CONSTRAINT IF EXISTS purchase_orders_status_check;
 ALTER TABLE purchase_orders ADD CONSTRAINT purchase_orders_status_check
   CHECK (status IN ('PENDING_APPROVAL', 'OPEN', 'RECEIVED', 'CANCELLED', 'REJECTED'));

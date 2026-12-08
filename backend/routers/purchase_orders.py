@@ -10,6 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from analytics_engine.planner import plan as run_pr_plan
+from analytics_engine.price_breaks import effective_unit_cost
+from analytics_engine.settings_loader import load_runtime_settings
 from backend.audit import record_audit
 from backend.auth import Actor, require_role
 from backend.database import get_db
@@ -22,6 +24,7 @@ from backend.schemas import (
     PurchaseOrderOut,
     PurchaseOrderReceiveRequest,
     PurchaseOrderReceiveResponse,
+    PurchaseOrderRejectRequest,
 )
 
 router = APIRouter(prefix="/api/purchase-orders", tags=["purchase-orders"])
@@ -48,6 +51,9 @@ def _row_to_po(r: dict) -> PurchaseOrderOut:
         actual_lead_time_days=int(r["actual_lead_time_days"])
         if r.get("actual_lead_time_days") is not None
         else None,
+        approved_by=r.get("approved_by"),
+        approved_at=r.get("approved_at"),
+        rejection_reason=r.get("rejection_reason"),
     )
 
 
@@ -104,13 +110,40 @@ def create_purchase_orders(
         text("SELECT warehouse_id, name FROM warehouses WHERE is_active = TRUE")
     ).mappings().all()
     wh_map = {int(w["warehouse_id"]): str(w["name"]) for w in wh_rows}
+    threshold = float(load_runtime_settings(db).get("po_approval_threshold") or 0.0)
 
     created: list[PurchaseOrderOut] = []
     for item in payload.items:
         prod = by_pid[item.product_id]
-        l_eff = prod.get("lead_time_mean")
-        l_days = max(1, min(45, math.ceil(float(l_eff)))) if l_eff is not None else int(prod["lead_time_days"])
+        sup_id = item.supplier_id if item.supplier_id is not None else prod["supplier_id"]
+
+        sp_row = (
+            db.execute(
+                text(
+                    """
+                    SELECT unit_cost, lead_time_days, price_breaks_json
+                    FROM supplier_products
+                    WHERE product_id = :pid AND supplier_id = :sid AND is_active = TRUE
+                    """
+                ),
+                {"pid": item.product_id, "sid": sup_id},
+            ).mappings().first()
+            if sup_id is not None
+            else None
+        )
+
+        if sp_row is not None:
+            resolved_cost, _ = effective_unit_cost(
+                float(sp_row["unit_cost"]), item.quantity, sp_row["price_breaks_json"]
+            )
+            l_days = int(sp_row["lead_time_days"])
+        else:
+            resolved_cost = float(prod["unit_cost"])
+            l_eff = prod.get("lead_time_mean")
+            l_days = max(1, min(45, math.ceil(float(l_eff)))) if l_eff is not None else int(prod["lead_time_days"])
+
         expected_date = order_date + dt.timedelta(days=l_days)
+        po_status = "PENDING_APPROVAL" if (threshold > 0.0 and item.quantity * resolved_cost > threshold) else "OPEN"
 
         target_wh_id = item.warehouse_id if item.warehouse_id is not None else (int(default_wh["warehouse_id"]) if default_wh else None)
         if item.warehouse_id is not None and item.warehouse_id not in wh_map:
@@ -122,20 +155,22 @@ def create_purchase_orders(
                 INSERT INTO purchase_orders (
                     product_id, supplier_id, warehouse_id, order_date, expected_date, quantity_ordered, unit_cost, status
                 ) VALUES (
-                    :pid, :sup_id, :wh_id, :order_date, :expected_date, :qty, :unit_cost, 'OPEN'
+                    :pid, :sup_id, :wh_id, :order_date, :expected_date, :qty, :unit_cost, :status
                 )
                 RETURNING po_id, product_id, supplier_id, warehouse_id, order_date, expected_date, received_date,
-                          quantity_ordered, quantity_received, unit_cost, status, actual_lead_time_days
+                          quantity_ordered, quantity_received, unit_cost, status, actual_lead_time_days,
+                          approved_by, approved_at, rejection_reason
                 """
             ),
             {
                 "pid": item.product_id,
-                "sup_id": prod["supplier_id"],
+                "sup_id": sup_id,
                 "wh_id": target_wh_id,
                 "order_date": order_date,
                 "expected_date": expected_date,
                 "qty": item.quantity,
-                "unit_cost": float(prod["unit_cost"]),
+                "unit_cost": resolved_cost,
+                "status": po_status,
             },
         ).mappings().one()
 
@@ -202,13 +237,14 @@ def list_purchase_orders(
                    po.warehouse_id, w.name AS warehouse_name, p.sku_code, p.product_name,
                    po.order_date, po.expected_date, po.received_date,
                    po.quantity_ordered, po.quantity_received, po.unit_cost,
-                   po.status, po.actual_lead_time_days
+                   po.status, po.actual_lead_time_days,
+                   po.approved_by, po.approved_at, po.rejection_reason
             FROM purchase_orders po
             JOIN products p ON p.product_id = po.product_id
             LEFT JOIN suppliers s ON s.supplier_id = po.supplier_id
             LEFT JOIN warehouses w ON w.warehouse_id = po.warehouse_id
             {where_sql}
-            ORDER BY CASE po.status WHEN 'OPEN' THEN 1 WHEN 'RECEIVED' THEN 2 ELSE 3 END,
+            ORDER BY CASE po.status WHEN 'PENDING_APPROVAL' THEN 0 WHEN 'OPEN' THEN 1 WHEN 'RECEIVED' THEN 2 ELSE 3 END,
                      po.po_id DESC
             LIMIT :limit OFFSET :offset
             """
@@ -414,6 +450,96 @@ def cancel_purchase_order(
     )
 
 
+@router.post("/{po_id}/approve", response_model=PurchaseOrderOut)
+def approve_purchase_order(
+    po_id: int,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("ADMIN")),
+) -> PurchaseOrderOut:
+    """Approve a PENDING_APPROVAL purchase order -> OPEN (ADMIN only)."""
+    po = db.execute(
+        text(
+            """
+            SELECT po.*, p.sku_code, p.product_name
+            FROM purchase_orders po
+            JOIN products p ON p.product_id = po.product_id
+            WHERE po.po_id = :po_id
+            FOR UPDATE
+            """
+        ),
+        {"po_id": po_id},
+    ).mappings().first()
+    if po is None:
+        raise HTTPException(status_code=404, detail=f"Purchase order {po_id} not found")
+    if po["status"] != "PENDING_APPROVAL":
+        raise HTTPException(status_code=409, detail=f"Purchase order {po_id} is {po['status']}, not PENDING_APPROVAL")
+
+    updated = db.execute(
+        text(
+            """
+            UPDATE purchase_orders
+            SET status = 'OPEN',
+                approved_by = :actor,
+                approved_at = CURRENT_TIMESTAMP
+            WHERE po_id = :po_id
+            RETURNING po_id, product_id, supplier_id, warehouse_id, order_date, expected_date, received_date,
+                      quantity_ordered, quantity_received, unit_cost, status, actual_lead_time_days,
+                      approved_by, approved_at, rejection_reason
+            """
+        ),
+        {"po_id": po_id, "actor": actor.username},
+    ).mappings().one()
+    record_audit(db, actor, "PO_APPROVE", "PURCHASE_ORDER", po_id, {"approved_by": actor.username})
+    db.commit()
+    return _row_to_po({**dict(updated), "sku_code": po["sku_code"], "product_name": po["product_name"]})
+
+
+@router.post("/{po_id}/reject", response_model=PurchaseOrderOut)
+def reject_purchase_order(
+    po_id: int,
+    payload: PurchaseOrderRejectRequest,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("ADMIN")),
+) -> PurchaseOrderOut:
+    """Reject a PENDING_APPROVAL purchase order -> REJECTED (ADMIN only)."""
+    po = db.execute(
+        text(
+            """
+            SELECT po.*, p.sku_code, p.product_name
+            FROM purchase_orders po
+            JOIN products p ON p.product_id = po.product_id
+            WHERE po.po_id = :po_id
+            FOR UPDATE
+            """
+        ),
+        {"po_id": po_id},
+    ).mappings().first()
+    if po is None:
+        raise HTTPException(status_code=404, detail=f"Purchase order {po_id} not found")
+    if po["status"] != "PENDING_APPROVAL":
+        raise HTTPException(status_code=409, detail=f"Purchase order {po_id} is {po['status']}, not PENDING_APPROVAL")
+
+    updated = db.execute(
+        text(
+            """
+            UPDATE purchase_orders
+            SET status = 'REJECTED',
+                approved_by = :actor,
+                approved_at = CURRENT_TIMESTAMP,
+                rejection_reason = :reason
+            WHERE po_id = :po_id
+            RETURNING po_id, product_id, supplier_id, warehouse_id, order_date, expected_date, received_date,
+                      quantity_ordered, quantity_received, unit_cost, status, actual_lead_time_days,
+                      approved_by, approved_at, rejection_reason
+            """
+        ),
+        {"po_id": po_id, "actor": actor.username, "reason": payload.reason},
+    ).mappings().one()
+    record_audit(db, actor, "PO_REJECT", "PURCHASE_ORDER", po_id, {"reason": payload.reason})
+    db.commit()
+    return _row_to_po({**dict(updated), "sku_code": po["sku_code"], "product_name": po["product_name"]})
+
+
 @plan_router.post("/plan", response_model=PlanResponse)
 def plan_purchase_requisition(
     payload: PlanRequest,
@@ -470,5 +596,5 @@ def plan_purchase_requisition(
             }
         )
 
-    result = run_pr_plan(candidates, payload.budget)
+    result = run_pr_plan(candidates, payload.budget, strategy=payload.strategy)
     return PlanResponse(**result)
