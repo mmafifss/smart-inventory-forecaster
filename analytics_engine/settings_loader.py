@@ -86,6 +86,21 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
         "category": "general",
         "description": "Optional HTTP webhook URL for new CRITICAL/OVERDUE alerts",
     },
+    "scheduler_enabled": {
+        "value": False,
+        "category": "features",
+        "description": "Enable automated scheduled pipeline execution",
+    },
+    "scheduler_interval_hours": {
+        "value": 24,
+        "category": "general",
+        "description": "Hours between automated pipeline runs (1-168)",
+    },
+    "scheduler_hour_utc": {
+        "value": 2,
+        "category": "general",
+        "description": "Preferred UTC hour (0-23) for daily runs",
+    },
 }
 
 

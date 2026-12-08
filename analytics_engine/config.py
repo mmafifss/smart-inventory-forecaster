@@ -92,3 +92,7 @@ DEFAULT_HOLDING_RATE: float = _env_float("DEFAULT_HOLDING_RATE", 0.20)
 ENABLE_AUTH: bool = _env_bool("ENABLE_AUTH", False)
 JWT_SECRET: str = os.getenv("JWT_SECRET", "change-me-in-production-sdife")
 JWT_EXPIRE_MINUTES: int = _env_int("JWT_EXPIRE_MINUTES", 480)
+
+# [P5-CF-01] Phase 5 Observability & Rate Limiting
+LOG_FORMAT: str = os.getenv("LOG_FORMAT", "text").strip().lower()
+RATE_LIMIT_RPM: int = _env_int("RATE_LIMIT_RPM", 0)

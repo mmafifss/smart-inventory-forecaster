@@ -15,7 +15,7 @@ from analytics_engine.settings_loader import load_runtime_settings
 from backend import audit
 from backend.auth import ensure_default_users
 from backend.database import SessionLocal, get_db
-from backend.routers import alerts, auth, dashboard, imports, master, pipeline, products, purchase_orders, settings, suppliers
+from backend.routers import alerts, auth, dashboard, imports, master, pipeline, products, promo_events, purchase_orders, settings, suppliers
 from backend.schemas import HealthResponse
 
 
@@ -81,3 +81,4 @@ app.include_router(suppliers.router)
 app.include_router(suppliers.scorecard_router)
 app.include_router(audit.router)
 app.include_router(alerts.router)
+app.include_router(promo_events.router)

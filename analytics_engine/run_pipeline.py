@@ -132,7 +132,7 @@ def run_pipeline(
                 products_rows = conn.execute(
                     text(
                         """
-                        SELECT product_id, sku_code, product_name, category,
+                        SELECT product_id, sku_code, product_name, category, category_id,
                                unit_cost, selling_price, current_stock, on_order_qty,
                                lead_time_days, min_order_qty,
                                ordering_cost, holding_cost_rate, order_multiple
@@ -305,6 +305,11 @@ def run_pipeline(
                 for i in range(FORECAST_HORIZON_DAYS)
             ]
 
+            from analytics_engine.promo import apply_promo_uplift, load_promo_events
+
+            with engine.connect() as promo_conn:
+                promo_events = load_promo_events(promo_conn, forecast_start, forecast_end)
+
             analytics_upserts: list[dict] = []
             forecast_upserts: list[dict] = []
             skus_processed = 0
@@ -327,6 +332,13 @@ def run_pipeline(
 
                 try:
                     fc: ForecastResult = forecast_sku(prep_df)
+                    fc = apply_promo_uplift(
+                        fc,
+                        forecast_dates,
+                        product_id=pid,
+                        category_id=prod.get("category_id"),
+                        events=promo_events,
+                    )
                 except Exception as exc:
                     logger.exception("Forecast failed for %s; falling back to SMA28: %s", sku_code, exc)
                     try:

@@ -93,10 +93,24 @@ def update_settings(
             if val and not (val.startswith("http://") or val.startswith("https://")):
                 raise HTTPException(status_code=422, detail="alert_webhook_url must start with http:// or https://")
             normalized[k] = val
-        elif k in ("enable_censored_correction", "enable_lt_variability", "enable_po_table"):
+        elif k in ("enable_censored_correction", "enable_lt_variability", "enable_po_table", "scheduler_enabled"):
             if not isinstance(raw_val, bool):
                 raise HTTPException(status_code=422, detail=f"{k} must be a boolean")
             normalized[k] = raw_val
+        elif k == "scheduler_interval_hours":
+            if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)) or int(raw_val) != float(raw_val):
+                raise HTTPException(status_code=422, detail="scheduler_interval_hours must be an integer")
+            iv = int(raw_val)
+            if not (1 <= iv <= 168):
+                raise HTTPException(status_code=422, detail="scheduler_interval_hours must be between 1 and 168")
+            normalized[k] = iv
+        elif k == "scheduler_hour_utc":
+            if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)) or int(raw_val) != float(raw_val):
+                raise HTTPException(status_code=422, detail="scheduler_hour_utc must be an integer")
+            iv = int(raw_val)
+            if not (0 <= iv <= 23):
+                raise HTTPException(status_code=422, detail="scheduler_hour_utc must be between 0 and 23")
+            normalized[k] = iv
         elif k == "review_cycle_days":
             if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)) or int(raw_val) != float(raw_val):
                 raise HTTPException(status_code=422, detail="review_cycle_days must be an integer")

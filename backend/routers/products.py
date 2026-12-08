@@ -407,6 +407,9 @@ def simulate_product_inventory(
 
     sim_sigma_l = payload.lead_time_std_days if payload.lead_time_std_days is not None else base_sigma_l
     sim_policy = payload.order_policy if payload.order_policy is not None else base_policy
+    uplift_mult = max(0.0, 1.0 + payload.promo_uplift_pct / 100.0)
+    sim_forecast = [max(0.0, v * uplift_mult) for v in forecast]
+    sim_sigma_daily = sigma_daily * max(1.0, uplift_mult)
 
     base_res = compute_all(
         prod_dict,
@@ -419,8 +422,8 @@ def simulate_product_inventory(
     )
     sim_res = compute_all(
         prod_dict,
-        forecast,
-        sigma_daily=sigma_daily,
+        sim_forecast,
+        sigma_daily=sim_sigma_daily,
         abc_class=abc_class,
         lead_time=payload.lead_time_days,
         z=payload.service_level_z,

@@ -138,6 +138,7 @@ class SimulateRequest(BaseModel):
     current_stock_override: int | None = Field(default=None, ge=0)
     lead_time_std_days: float | None = Field(default=None, ge=0.0, le=15.0)
     order_policy: Literal["COVERAGE", "EOQ"] | None = None
+    promo_uplift_pct: float = Field(default=0.0, ge=-50.0, le=300.0)
 
 
 class SimulationMetrics(BaseModel):
@@ -538,3 +539,42 @@ class AlertListResponse(BaseModel):
 
 class AlertAckAllResponse(BaseModel):
     acknowledged_count: int
+
+
+class PromoEventOut(BaseModel):
+    event_id: int
+    name: str
+    event_type: Literal["PROMO", "HOLIDAY"]
+    scope_type: Literal["ALL", "CATEGORY", "PRODUCT"]
+    category_id: int | None = None
+    category_name: str | None = None
+    product_id: int | None = None
+    sku_code: str | None = None
+    start_date: dt.date
+    end_date: dt.date
+    uplift_pct: float
+    is_active: bool
+    created_at: dt.datetime | None = None
+
+
+class PromoEventCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+    event_type: Literal["PROMO", "HOLIDAY"]
+    scope_type: Literal["ALL", "CATEGORY", "PRODUCT"]
+    category_id: int | None = None
+    product_id: int | None = None
+    start_date: dt.date
+    end_date: dt.date
+    uplift_pct: float = Field(default=0.0, ge=-50.0, le=300.0)
+
+
+class PromoEventUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=150)
+    event_type: Literal["PROMO", "HOLIDAY"] | None = None
+    scope_type: Literal["ALL", "CATEGORY", "PRODUCT"] | None = None
+    category_id: int | None = None
+    product_id: int | None = None
+    start_date: dt.date | None = None
+    end_date: dt.date | None = None
+    uplift_pct: float | None = Field(default=None, ge=-50.0, le=300.0)
+    is_active: bool | None = None
