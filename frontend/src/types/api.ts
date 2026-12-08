@@ -18,6 +18,8 @@ export interface FeatureFlags {
   lt_variability: boolean;
   po_table: boolean;
   order_policy: "COVERAGE" | "EOQ";
+  currency_code?: string;
+  default_locale?: "en" | "id";
 }
 
 export interface DashboardSummary {
@@ -46,6 +48,8 @@ export interface ProductItem {
   sku_code: string;
   product_name: string;
   category: string;
+  category_id?: number | null;
+  is_active?: boolean;
   unit_cost: number;
   selling_price: number;
   current_stock: number;
@@ -265,4 +269,63 @@ export interface PipelineRunResponse {
   avg_wape: number | null;
   duration_seconds: number | null;
   error_message: string | null;
+  feature_flags?: Record<string, unknown> | null;
+}
+
+export interface PipelineRunListResponse {
+  items: PipelineRunResponse[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface PipelineAccuracyItem {
+  product_id: number;
+  sku_code: string;
+  product_name: string;
+  abc_class: string | null;
+  xyz_class: string | null;
+  model_used: string | null;
+  model_mape: number | null;
+  model_wape: number | null;
+  baseline_mape: number | null;
+  low_confidence: boolean;
+}
+
+export interface CategoryOut {
+  category_id: number;
+  code: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  created_at: string | null;
+  sku_count: number;
+}
+
+export interface SettingItemOut {
+  setting_key: string;
+  value: unknown;
+  category: string;
+  description: string | null;
+  updated_at: string | null;
+}
+
+export interface SettingsUpdateResponse {
+  settings: SettingItemOut[];
+  analytics_stale: boolean;
+}
+
+export interface ImportErrorItem {
+  row: number;
+  field: string;
+  message: string;
+}
+
+export interface ImportSummaryResponse {
+  dry_run: boolean;
+  rows_total: number;
+  rows_inserted_or_updated: number;
+  rows_failed: number;
+  errors: ImportErrorItem[];
+  analytics_stale: boolean;
 }

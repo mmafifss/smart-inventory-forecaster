@@ -1,7 +1,11 @@
 import type {
+  CategoryOut,
   DashboardSummary,
   DemandAdjustmentPoint,
   FeatureFlags,
+  ImportSummaryResponse,
+  PipelineAccuracyItem,
+  PipelineRunListResponse,
   PipelineRunResponse,
   PipelineTriggerResponse,
   PlanResponse,
@@ -11,6 +15,8 @@ import type {
   PurchaseOrderListResponse,
   PurchaseOrderOut,
   PurchaseOrderReceiveResponse,
+  SettingItemOut,
+  SettingsUpdateResponse,
   SimulateRequest,
   SimulateResponse,
 } from "../types/api";
@@ -47,6 +53,7 @@ export interface ProductQueryParams {
   xyz_class?: string;
   search?: string;
   needs_reorder?: boolean;
+  include_inactive?: boolean;
   page?: number;
   page_size?: number;
   sort_by?: string;
@@ -156,4 +163,114 @@ export function cancelPurchaseOrder(poId: number): Promise<PurchaseOrderOut> {
   return requestJson<PurchaseOrderOut>(`/api/purchase-orders/${poId}/cancel`, {
     method: "POST",
   });
+}
+
+export function fetchMasterCategories(includeInactive = false): Promise<CategoryOut[]> {
+  return requestJson<CategoryOut[]>(`/api/master/categories?include_inactive=${includeInactive}`);
+}
+
+export function createMasterCategory(body: {
+  code: string;
+  name: string;
+  description?: string | null;
+}): Promise<CategoryOut> {
+  return requestJson<CategoryOut>("/api/master/categories", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateMasterCategory(
+  categoryId: number,
+  body: { code?: string; name?: string; description?: string | null; is_active?: boolean }
+): Promise<CategoryOut> {
+  return requestJson<CategoryOut>(`/api/master/categories/${categoryId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteMasterCategory(categoryId: number): Promise<CategoryOut> {
+  return requestJson<CategoryOut>(`/api/master/categories/${categoryId}`, {
+    method: "DELETE",
+  });
+}
+
+export function createMasterProduct(body: Record<string, unknown>): Promise<unknown> {
+  return requestJson("/api/master/products", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateMasterProduct(
+  productId: number,
+  body: Record<string, unknown>
+): Promise<unknown> {
+  return requestJson(`/api/master/products/${productId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function toggleMasterProductStatus(
+  productId: number,
+  is_active: boolean
+): Promise<unknown> {
+  return requestJson(`/api/master/products/${productId}/status`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ is_active }),
+  });
+}
+
+export function fetchSettings(): Promise<SettingItemOut[]> {
+  return requestJson<SettingItemOut[]>("/api/settings");
+}
+
+export function updateSettings(
+  settings: Record<string, unknown>
+): Promise<SettingsUpdateResponse> {
+  return requestJson<SettingsUpdateResponse>("/api/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ settings }),
+  });
+}
+
+export function resetSettings(): Promise<SettingsUpdateResponse> {
+  return requestJson<SettingsUpdateResponse>("/api/settings/reset", { method: "POST" });
+}
+
+export function fetchPipelineRuns(page = 1, pageSize = 20): Promise<PipelineRunListResponse> {
+  return requestJson<PipelineRunListResponse>(`/api/pipeline/runs?page=${page}&page_size=${pageSize}`);
+}
+
+export function fetchPipelineAccuracy(): Promise<PipelineAccuracyItem[]> {
+  return requestJson<PipelineAccuracyItem[]>("/api/pipeline/accuracy");
+}
+
+export async function uploadImportCsv(
+  kind: "products" | "daily-sales",
+  file: File,
+  dryRun: boolean
+): Promise<ImportSummaryResponse> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`/api/imports/${kind}?dry_run=${dryRun}`, {
+    method: "POST",
+    body: form,
+  });
+  const body = (await res.json()) as ImportSummaryResponse | { detail?: string };
+  if (!res.ok) {
+    if ("errors" in body && Array.isArray(body.errors)) {
+      return body as ImportSummaryResponse;
+    }
+    throw new ApiError(res.status, (body as { detail?: string })?.detail || `HTTP ${res.status}`);
+  }
+  return body as ImportSummaryResponse;
 }

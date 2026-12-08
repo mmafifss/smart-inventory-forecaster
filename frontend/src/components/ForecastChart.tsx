@@ -11,6 +11,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { useI18n } from "../i18n";
+import { useTheme } from "../lib/theme";
 import type {
   DemandAdjustmentPoint,
   ProductForecastResponse,
@@ -43,6 +45,16 @@ export function ForecastChart({
   isError,
   onRetry,
 }: Props) {
+  const { t } = useI18n();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+  const gridColor = isDark ? "#334155" : "#e2e8f0";
+  const tickColor = isDark ? "#94a3b8" : "#475569";
+  const tooltipStyle = {
+    backgroundColor: isDark ? "#0f172a" : "#ffffff",
+    borderColor: isDark ? "#334155" : "#e2e8f0",
+    color: isDark ? "#f1f5f9" : "#0f172a",
+  };
   const [tab, setTab] = useState<ChartTab>("demand");
   const [skuSearch, setSkuSearch] = useState("");
 
@@ -114,16 +126,16 @@ export function ForecastChart({
   const leadTimeDate = stockSeries[leadTimeIdx]?.date;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Forecast &amp; Inventory Projection
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            {t("chart.title")}
           </h2>
           {prod && (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {prod.sku_code} · {prod.product_name} · Model:{" "}
-              <span className="font-medium text-slate-700">
+              <span className="font-medium text-slate-700 dark:text-slate-200">
                 {prod.model_used ?? "N/A"}
               </span>
               {prod.model_mape !== null && ` (MAPE ${prod.model_mape.toFixed(1)}%)`}
@@ -137,15 +149,15 @@ export function ForecastChart({
             type="text"
             value={skuSearch}
             onChange={(e) => setSkuSearch(e.target.value)}
-            placeholder="Filter SKU..."
+            placeholder={t("chart.filterSku")}
             aria-label="Filter SKU list"
-            className="w-32 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+            className="w-32 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <select
             aria-label="Select SKU"
             value={selectedProductId ?? ""}
             onChange={(e) => onSelectProduct(Number(e.target.value))}
-            className="max-w-[220px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+            className="max-w-[220px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             {filteredProducts.map((p) => (
               <option key={p.product_id} value={p.product_id}>
@@ -154,28 +166,28 @@ export function ForecastChart({
             ))}
           </select>
 
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => setTab("demand")}
               className={`rounded-md px-2.5 py-1 font-medium ${
                 tab === "demand"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
               }`}
             >
-              Demand
+              {t("chart.tabDemand")}
             </button>
             <button
               type="button"
               onClick={() => setTab("stock")}
               className={`rounded-md px-2.5 py-1 font-medium ${
                 tab === "stock"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
               }`}
             >
-              Projected Stock
+              {t("chart.tabStock")}
             </button>
             {showAdjustmentTab && (
               <button
@@ -183,11 +195,11 @@ export function ForecastChart({
                 onClick={() => setTab("adjustment")}
                 className={`rounded-md px-2.5 py-1 font-medium ${
                   tab === "adjustment"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
                 }`}
               >
-                Demand Adjustment
+                {t("chart.tabAdjustment")}
               </button>
             )}
           </div>
@@ -197,15 +209,15 @@ export function ForecastChart({
       <div className="mt-4 h-72 w-full">
         {!forecastData ? (
           <div className="flex h-full items-center justify-center text-sm text-slate-400">
-            Select a SKU to view forecast.
+            {t("chart.selectSku")}
           </div>
         ) : tab === "demand" ? (
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={demandSeries} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={20} />
-              <YAxis tick={{ fontSize: 11 }} />
-              <Tooltip />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+              <XAxis dataKey="date" tick={{ fontSize: 11, fill: tickColor }} minTickGap={20} />
+              <YAxis tick={{ fontSize: 11, fill: tickColor }} />
+              <Tooltip contentStyle={tooltipStyle} />
               <Area
                 type="monotone"
                 dataKey="bandRange"
@@ -219,7 +231,7 @@ export function ForecastChart({
                 type="monotone"
                 dataKey="actual"
                 name="Actual (60d)"
-                stroke="#0f172a"
+                stroke={isDark ? "#e2e8f0" : "#0f172a"}
                 strokeWidth={2}
                 dot={false}
                 connectNulls={false}
@@ -237,7 +249,7 @@ export function ForecastChart({
                 type="monotone"
                 dataKey="predicted"
                 name="Forecast (30d)"
-                stroke="#2563eb"
+                stroke="#3b82f6"
                 strokeWidth={2}
                 strokeDasharray="5 5"
                 dot={false}
@@ -248,10 +260,10 @@ export function ForecastChart({
         ) : tab === "stock" ? (
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={stockSeries} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={20} />
-              <YAxis tick={{ fontSize: 11 }} />
-              <Tooltip />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+              <XAxis dataKey="date" tick={{ fontSize: 11, fill: tickColor }} minTickGap={20} />
+              <YAxis tick={{ fontSize: 11, fill: tickColor }} />
+              <Tooltip contentStyle={tooltipStyle} />
               <Line
                 type="monotone"
                 dataKey="projected_stock"
@@ -265,7 +277,7 @@ export function ForecastChart({
                   y={prod.reorder_point}
                   stroke="#f97316"
                   strokeDasharray="4 4"
-                  label={{ value: `ROP (${prod.reorder_point})`, position: "insideTopRight", fontSize: 11, fill: "#c2410c" }}
+                  label={{ value: `ROP (${prod.reorder_point})`, position: "insideTopRight", fontSize: 11, fill: "#ea580c" }}
                 />
               )}
               {prod?.safety_stock !== null && prod?.safety_stock !== undefined && (
@@ -273,7 +285,7 @@ export function ForecastChart({
                   y={prod.safety_stock}
                   stroke="#dc2626"
                   strokeDasharray="3 3"
-                  label={{ value: `SS (${prod.safety_stock})`, position: "insideBottomRight", fontSize: 11, fill: "#b91c1c" }}
+                  label={{ value: `SS (${prod.safety_stock})`, position: "insideBottomRight", fontSize: 11, fill: "#ef4444" }}
                 />
               )}
               {leadTimeDate && prod && (
@@ -281,7 +293,7 @@ export function ForecastChart({
                   x={leadTimeDate}
                   stroke="#64748b"
                   strokeDasharray="2 2"
-                  label={{ value: `L=${prod.lead_time_days}d`, position: "top", fontSize: 11, fill: "#475569" }}
+                  label={{ value: `L=${prod.lead_time_days}d`, position: "top", fontSize: 11, fill: tickColor }}
                 />
               )}
             </ComposedChart>
@@ -289,10 +301,11 @@ export function ForecastChart({
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={adjustmentSeries} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={20} />
-              <YAxis tick={{ fontSize: 11 }} />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+              <XAxis dataKey="date" tick={{ fontSize: 11, fill: tickColor }} minTickGap={20} />
+              <YAxis tick={{ fontSize: 11, fill: tickColor }} />
               <Tooltip
+                contentStyle={tooltipStyle}
                 formatter={(val, name) => [val, name]}
                 labelFormatter={(label) => {
                   const pt = adjustmentSeries.find((p) => p.date === label);

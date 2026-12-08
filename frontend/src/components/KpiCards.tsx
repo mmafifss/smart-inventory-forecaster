@@ -1,4 +1,5 @@
 import { AlertTriangle, Boxes, ClipboardList, DollarSign, PiggyBank, ShieldAlert, TrendingUp } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { DashboardSummary, FeatureFlags } from "../types/api";
 import { formatCurrency, formatNumber } from "../lib/format";
 import { CardSkeleton, ErrorBanner } from "./Skeleton";
@@ -6,12 +7,14 @@ import { CardSkeleton, ErrorBanner } from "./Skeleton";
 interface Props {
   summary?: DashboardSummary;
   features?: FeatureFlags;
+  currencyCode?: string;
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
 }
 
-export function KpiCards({ summary, features, isLoading, isError, onRetry }: Props) {
+export function KpiCards({ summary, features, currencyCode = "USD", isLoading, isError, onRetry }: Props) {
+  const { t, locale } = useI18n();
   if (isLoading) {
     return (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -32,14 +35,14 @@ export function KpiCards({ summary, features, isLoading, isError, onRetry }: Pro
   const reorderCount = summary.critical_stockout_count + summary.warning_restock_count;
   const accuracy = summary.forecast_accuracy_pct;
 
-  let accBadge = { label: "N/A", cls: "bg-slate-100 text-slate-700" };
+  let accBadge = { label: "N/A", cls: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" };
   if (accuracy !== null) {
     if (accuracy >= 85) {
-      accBadge = { label: "High", cls: "bg-emerald-100 text-emerald-800" };
+      accBadge = { label: "High", cls: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300" };
     } else if (accuracy >= 70) {
-      accBadge = { label: "Medium", cls: "bg-amber-100 text-amber-800" };
+      accBadge = { label: "Medium", cls: "bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300" };
     } else {
-      accBadge = { label: "Low", cls: "bg-red-100 text-red-800" };
+      accBadge = { label: "Low", cls: "bg-red-100 text-red-800 dark:bg-red-950/70 dark:text-red-300" };
     }
   }
 
@@ -48,80 +51,82 @@ export function KpiCards({ summary, features, isLoading, isError, onRetry }: Pro
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <div
         className={`rounded-xl border p-4 shadow-sm ${
-          lostSales > 0 ? "border-red-200 bg-red-50/60" : "border-slate-200 bg-white"
+          lostSales > 0
+            ? "border-red-200 bg-red-50/60 dark:border-red-900 dark:bg-red-950/30"
+            : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
         }`}
       >
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            Potential Lost Sales
+          <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            {t("kpi.lostSales")}
           </span>
           <AlertTriangle
-            className={`h-4 w-4 ${lostSales > 0 ? "text-red-600" : "text-slate-400"}`}
+            className={`h-4 w-4 ${lostSales > 0 ? "text-red-600 dark:text-red-400" : "text-slate-400"}`}
           />
         </div>
         <div
           className={`mt-2 text-2xl font-bold ${
-            lostSales > 0 ? "text-red-700" : "text-slate-900"
+            lostSales > 0 ? "text-red-700 dark:text-red-300" : "text-slate-900 dark:text-slate-100"
           }`}
         >
-          {formatCurrency(lostSales)}
+          {formatCurrency(lostSales, currencyCode, locale)}
         </div>
-        <p className="mt-1 text-xs text-slate-500">Σ shortfall within lead time</p>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t("kpi.lostSalesSub")}</p>
       </div>
 
       <div
         className={`rounded-xl border p-4 shadow-sm ${
           overstockCapital > 0
-            ? "border-amber-200 bg-amber-50/60"
-            : "border-slate-200 bg-white"
+            ? "border-amber-200 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/30"
+            : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
         }`}
       >
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            Capital Tied in Overstock
+          <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            {t("kpi.overstock")}
           </span>
           <DollarSign
             className={`h-4 w-4 ${
-              overstockCapital > 0 ? "text-amber-600" : "text-slate-400"
+              overstockCapital > 0 ? "text-amber-600 dark:text-amber-400" : "text-slate-400"
             }`}
           />
         </div>
         <div
           className={`mt-2 text-2xl font-bold ${
-            overstockCapital > 0 ? "text-amber-700" : "text-slate-900"
+            overstockCapital > 0 ? "text-amber-700 dark:text-amber-300" : "text-slate-900 dark:text-slate-100"
           }`}
         >
-          {formatCurrency(overstockCapital)}
+          {formatCurrency(overstockCapital, currencyCode, locale)}
         </div>
-        <p className="mt-1 text-xs text-slate-500">
-          {summary.overstock_count} overstocked SKU{summary.overstock_count === 1 ? "" : "s"}
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          {summary.overstock_count} {t("kpi.overstockSub")}
         </p>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            SKUs Needing Reorder
+          <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            {t("kpi.reorder")}
           </span>
           <Boxes className="h-4 w-4 text-slate-400" />
         </div>
-        <div className="mt-2 text-2xl font-bold text-slate-900">
-          {formatNumber(reorderCount)}
+        <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-100">
+          {formatNumber(reorderCount, locale)}
         </div>
-        <p className="mt-1 text-xs text-slate-500">
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           {summary.critical_stockout_count} Critical · {summary.warning_restock_count} Warning
         </p>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            Forecast Accuracy
+          <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            {t("kpi.accuracy")}
           </span>
           <TrendingUp className="h-4 w-4 text-slate-400" />
         </div>
         <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-2xl font-bold text-slate-900">
+          <span className="text-2xl font-bold text-slate-900 dark:text-slate-100">
             {accuracy !== null ? `${accuracy.toFixed(1)}%` : "—"}
           </span>
           <span
@@ -130,8 +135,8 @@ export function KpiCards({ summary, features, isLoading, isError, onRetry }: Pro
             {accBadge.label}
           </span>
         </div>
-        <p className="mt-1 text-xs text-slate-500">
-          Avg WAPE:{" "}
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          {t("kpi.avgWape")}:{" "}
           {summary.avg_model_wape !== null ? `${summary.avg_model_wape.toFixed(1)}%` : "—"}
         </p>
       </div>
@@ -143,81 +148,81 @@ export function KpiCards({ summary, features, isLoading, isError, onRetry }: Pro
         <div
           className={`rounded-xl border p-4 shadow-sm ${
             summary.historical_lost_sales_value_90d > 0
-              ? "border-red-200 bg-red-50/40"
-              : "border-slate-200 bg-white"
+              ? "border-red-200 bg-red-50/40 dark:border-red-900 dark:bg-red-950/25"
+              : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Historical Lost Sales (90d)
+            <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              {t("kpi.histLostSales")}
             </span>
             <ShieldAlert
               className={`h-4 w-4 ${
-                summary.historical_lost_sales_value_90d > 0 ? "text-red-600" : "text-slate-400"
+                summary.historical_lost_sales_value_90d > 0 ? "text-red-600 dark:text-red-400" : "text-slate-400"
               }`}
             />
           </div>
           <div
             className={`mt-2 text-xl font-bold ${
-              summary.historical_lost_sales_value_90d > 0 ? "text-red-700" : "text-slate-900"
+              summary.historical_lost_sales_value_90d > 0 ? "text-red-700 dark:text-red-300" : "text-slate-900 dark:text-slate-100"
             }`}
           >
-            {formatCurrency(summary.historical_lost_sales_value_90d)}
+            {formatCurrency(summary.historical_lost_sales_value_90d, currencyCode, locale)}
           </div>
-          <p className="mt-1 text-xs text-slate-500">
-            {summary.skus_with_stockout_90d} SKU{summary.skus_with_stockout_90d === 1 ? "" : "s"} had stockouts
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {summary.skus_with_stockout_90d} {t("kpi.histLostSalesSub")}
           </p>
         </div>
 
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm dark:border-emerald-900 dark:bg-emerald-950/25">
           <div className="flex items-center justify-between">
             <span
               title="Model-based estimate comparing active order policy against COVERAGE baseline"
-              className="text-xs font-medium uppercase tracking-wide text-slate-600"
+              className="text-xs font-medium uppercase tracking-wide text-slate-600 dark:text-slate-300"
             >
-              Projected Annual Savings (est.)
+              {t("kpi.projSavings")}
             </span>
-            <PiggyBank className="h-4 w-4 text-emerald-600" />
+            <PiggyBank className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           </div>
-          <div className="mt-2 text-xl font-bold text-emerald-700">
-            {formatCurrency(summary.projected_annual_savings)}
+          <div className="mt-2 text-xl font-bold text-emerald-700 dark:text-emerald-300">
+            {formatCurrency(summary.projected_annual_savings, currencyCode, locale)}
           </div>
-          <p className="mt-1 text-xs text-slate-500">
-            Ordering + holding cost vs baseline
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {t("kpi.projSavingsSub")}
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Open Purchase Orders
+            <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              {t("kpi.openPos")}
             </span>
             <ClipboardList className="h-4 w-4 text-slate-400" />
           </div>
-          <div className="mt-2 text-xl font-bold text-slate-900">
-            {formatNumber(summary.open_po_count)} PO{summary.open_po_count === 1 ? "" : "s"}
+          <div className="mt-2 text-xl font-bold text-slate-900 dark:text-slate-100">
+            {formatNumber(summary.open_po_count, locale)} PO{summary.open_po_count === 1 ? "" : "s"}
           </div>
-          <p className="mt-1 text-xs text-slate-500">
-            Value: {formatCurrency(summary.open_po_value)}
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {formatCurrency(summary.open_po_value, currencyCode, locale)}
           </p>
         </div>
       </div>
 
       {features && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-          <span className="font-medium text-slate-500">Methods active:</span>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+          <span className="font-medium text-slate-500 dark:text-slate-400">{t("kpi.methodsActive")}</span>
           {features.censored_correction && (
-            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700">
-              Demand correction
+            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+              {t("kpi.demandCorrection")}
             </span>
           )}
           {features.lt_variability && (
-            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700">
-              Lead-time variability
+            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+              {t("kpi.ltVariability")}
             </span>
           )}
-          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700">
-            {features.order_policy} policy
+          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+            {features.order_policy} {t("kpi.policySuffix")}
           </span>
         </div>
       )}

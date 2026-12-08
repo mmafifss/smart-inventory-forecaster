@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import type { AbcXyzCell } from "../types/api";
 import { CardSkeleton } from "./Skeleton";
 
@@ -17,6 +18,7 @@ export function AbcXyzMatrix({
   onSelectCell,
   isLoading,
 }: Props) {
+  const { t } = useI18n();
   if (isLoading) {
     return <CardSkeleton className="h-80" />;
   }
@@ -30,23 +32,23 @@ export function AbcXyzMatrix({
   );
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            ABC-XYZ Segmentation Matrix
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            {t("matrix.title")}
           </h2>
-          <p className="text-xs text-slate-500">
-            Click a cell to filter the restock table (click again to clear)
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {t("matrix.subtitle")}
           </p>
         </div>
         {selectedCell && (
           <button
             type="button"
             onClick={() => onSelectCell(null)}
-            className="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            Clear ({selectedCell})
+            {t("matrix.clear")} ({selectedCell})
           </button>
         )}
       </div>
@@ -55,14 +57,14 @@ export function AbcXyzMatrix({
         <div className="grid min-w-[260px] grid-cols-[auto_1fr_1fr_1fr] gap-2 text-center">
           <div />
           {COLS.map((col) => (
-            <div key={col} className="text-xs font-semibold text-slate-500">
+            <div key={col} className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               {col}
             </div>
           ))}
 
           {ROWS.map((row) => (
             <div key={row} className="contents">
-              <div className="flex items-center justify-center pr-1 text-xs font-semibold text-slate-500">
+              <div className="flex items-center justify-center pr-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
                 {row}
               </div>
               {COLS.map((col) => {
@@ -75,7 +77,7 @@ export function AbcXyzMatrix({
                 };
                 const intensity = Math.min(1, cell.revenue_share_pct / maxShare);
                 const isSelected = selectedCell === code;
-                const bgAlpha = 0.08 + intensity * 0.45;
+                const bgAlpha = 0.1 + intensity * 0.45;
 
                 return (
                   <button
@@ -88,17 +90,17 @@ export function AbcXyzMatrix({
                     }}
                     className={`rounded-lg border p-2.5 text-left transition ${
                       isSelected
-                        ? "border-blue-700 ring-2 ring-blue-500"
-                        : "border-slate-200 hover:border-blue-400"
+                        ? "border-blue-700 ring-2 ring-blue-500 dark:border-blue-400"
+                        : "border-slate-200 hover:border-blue-400 dark:border-slate-700"
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-900">{code}</span>
-                      <span className="text-xs font-semibold text-slate-700">
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{code}</span>
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                         {cell.sku_count} SKU{cell.sku_count === 1 ? "" : "s"}
                       </span>
                     </div>
-                    <div className="mt-1 text-xs text-slate-700">
+                    <div className="mt-1 text-xs text-slate-700 dark:text-slate-300">
                       {cell.revenue_share_pct.toFixed(1)}% rev
                     </div>
                   </button>
@@ -109,12 +111,12 @@ export function AbcXyzMatrix({
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
         <span>
-          <strong>A/B/C:</strong> High / Med / Low revenue
+          <strong>A/B/C:</strong> {t("matrix.abcLegend")}
         </span>
         <span>
-          <strong>X/Y/Z:</strong> Stable / Seasonal / Erratic demand
+          <strong>X/Y/Z:</strong> {t("matrix.xyzLegend")}
         </span>
       </div>
     </div>

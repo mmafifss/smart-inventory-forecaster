@@ -1,25 +1,29 @@
 import type { PlannedItemOut, ProductItem } from "../types/api";
 
-const CURRENCY_CODE = import.meta.env.VITE_CURRENCY_CODE || "USD";
+const DEFAULT_CURRENCY = import.meta.env.VITE_CURRENCY_CODE || "USD";
 
-const currencyFormatter = new Intl.NumberFormat(undefined, {
-  style: "currency",
-  currency: CURRENCY_CODE,
-  maximumFractionDigits: 2,
-});
-
-const numberFormatter = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 2,
-});
-
-export function formatCurrency(value: number | null | undefined): string {
+export function formatCurrency(
+  value: number | null | undefined,
+  currencyCode: string = DEFAULT_CURRENCY,
+  locale: string = "en"
+): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
-  return currencyFormatter.format(value);
+  const intlLocale = locale === "id" ? "id-ID" : "en-US";
+  const zeroDecimals = currencyCode === "IDR" || currencyCode === "JPY";
+  return new Intl.NumberFormat(intlLocale, {
+    style: "currency",
+    currency: currencyCode || DEFAULT_CURRENCY,
+    maximumFractionDigits: zeroDecimals ? 0 : 2,
+  }).format(value);
 }
 
-export function formatNumber(value: number | null | undefined): string {
+export function formatNumber(
+  value: number | null | undefined,
+  locale: string = "en"
+): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
-  return numberFormatter.format(value);
+  const intlLocale = locale === "id" ? "id-ID" : "en-US";
+  return new Intl.NumberFormat(intlLocale, { maximumFractionDigits: 2 }).format(value);
 }
 
 function escapeCsvCell(val: string | number | null | undefined): string {

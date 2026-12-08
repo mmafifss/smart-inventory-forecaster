@@ -1,4 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { I18nProvider } from "./i18n";
+import { ThemeProvider } from "./lib/theme";
 import { DashboardPage } from "./pages/DashboardPage";
 
 const queryClient = new QueryClient({
@@ -12,8 +14,12 @@ const queryClient = new QueryClient({
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <DashboardPage />
-    </QueryClientProvider>
+    <ThemeProvider>
+      <I18nProvider>
+        <QueryClientProvider client={queryClient}>
+          <DashboardPage />
+        </QueryClientProvider>
+      </I18nProvider>
+    </ThemeProvider>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, ArrowUpDown, Calculator, Download, Play, Search } from "lucide-react";
 import { fetchProducts } from "../api/client";
+import { useI18n } from "../i18n";
 import { buildPurchaseOrderCsv, formatNumber } from "../lib/format";
 import type { ProductItem, ProductsResponse, RiskStatus } from "../types/api";
 import { CardSkeleton, ErrorBanner } from "./Skeleton";
@@ -33,13 +34,13 @@ interface Props {
 function statusBadge(status: RiskStatus | null) {
   switch (status) {
     case "CRITICAL":
-      return "bg-red-100 text-red-800 border-red-200";
+      return "bg-red-100 text-red-800 border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800";
     case "WARNING":
-      return "bg-orange-100 text-orange-800 border-orange-200";
+      return "bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800";
     case "OVERSTOCK":
-      return "bg-amber-100 text-amber-800 border-amber-200";
+      return "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800";
     default:
-      return "bg-emerald-100 text-emerald-800 border-emerald-200";
+      return "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800";
   }
 }
 
@@ -67,6 +68,7 @@ export function RestockTable({
   isPipelineRunning,
   onOpenPlanner,
 }: Props) {
+  const { t, locale } = useI18n();
   const [exporting, setExporting] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
 
@@ -132,14 +134,14 @@ export function RestockTable({
   );
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Inventory &amp; Restock Recommendations
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            {t("table.title")}
           </h2>
-          <p className="text-xs text-slate-500">
-            Click a row to inspect its forecast and run What-If simulations
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {t("table.subtitle")}
             {selectedMatrixCell ? ` · Filtered by ${selectedMatrixCell}` : ""}
           </p>
         </div>
@@ -148,20 +150,20 @@ export function RestockTable({
           <button
             type="button"
             onClick={onOpenPlanner}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
           >
             <Calculator className="h-3.5 w-3.5" />
-            Plan with budget
+            {t("table.planBudget")}
           </button>
 
           <button
             type="button"
             onClick={handleExportCsv}
             disabled={exporting}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <Download className="h-3.5 w-3.5" />
-            {exporting ? "Exporting..." : "Export Purchase Order (CSV)"}
+            {exporting ? t("table.exporting") : t("table.exportCsv")}
           </button>
 
           <button
@@ -171,7 +173,7 @@ export function RestockTable({
             className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" />
-            {isPipelineRunning ? "Pipeline Running..." : "Re-run Forecast Pipeline"}
+            {isPipelineRunning ? t("table.pipelineRunning") : t("table.rerunPipeline")}
           </button>
         </div>
       </div>
@@ -183,9 +185,9 @@ export function RestockTable({
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search SKU or name..."
+            placeholder={t("table.searchPlaceholder")}
             aria-label="Search SKU or name"
-            className="rounded-lg border border-slate-300 py-1.5 pl-8 pr-3 text-xs focus:border-blue-500 focus:outline-none"
+            className="rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </div>
 
@@ -193,9 +195,9 @@ export function RestockTable({
           aria-label="Filter by category"
           value={category}
           onChange={(e) => onCategoryChange(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         >
-          <option value="">All Categories</option>
+          <option value="">{t("table.allCategories")}</option>
           {categories.map((cat) => (
             <option key={cat} value={cat}>
               {cat}
@@ -207,9 +209,9 @@ export function RestockTable({
           aria-label="Filter by risk status"
           value={riskStatus}
           onChange={(e) => onRiskStatusChange(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         >
-          <option value="">All Statuses</option>
+          <option value="">{t("table.allStatuses")}</option>
           <option value="CRITICAL">CRITICAL</option>
           <option value="WARNING">WARNING</option>
           <option value="OVERSTOCK">OVERSTOCK</option>
@@ -226,14 +228,14 @@ export function RestockTable({
           <ErrorBanner message="Failed to load products table." onRetry={onRetry} />
         </div>
       ) : data.items.length === 0 ? (
-        <div className="mt-6 rounded-lg border border-dashed border-slate-200 py-10 text-center text-sm text-slate-500">
-          No SKUs match the current filters.
+        <div className="mt-6 rounded-lg border border-dashed border-slate-200 py-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          {t("table.empty")}
         </div>
       ) : (
         <>
           <div className="mt-4 overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-xs dark:divide-slate-800">
+              <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
                 <tr>
                   <th className="px-2 py-2.5">
                     <span className="sr-only">Select</span>
@@ -256,7 +258,7 @@ export function RestockTable({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {data.items.map((item) => {
                   const isSelected = item.product_id === selectedProductId;
                   const flags: string[] = [];
@@ -268,7 +270,9 @@ export function RestockTable({
                       key={item.product_id}
                       onClick={() => onSelectProduct(item.product_id)}
                       className={`cursor-pointer transition ${
-                        isSelected ? "bg-blue-50/70" : "hover:bg-slate-50"
+                        isSelected
+                          ? "bg-blue-50/70 dark:bg-blue-950/40"
+                          : "hover:bg-slate-50 dark:hover:bg-slate-800/50"
                       }`}
                     >
                       <td
@@ -283,7 +287,7 @@ export function RestockTable({
                           className="rounded border-slate-300 accent-blue-600"
                         />
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-slate-900">
+                      <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-slate-900 dark:text-slate-100">
                         <div className="flex items-center gap-1.5">
                           <span>{item.sku_code}</span>
                           {flags.length > 0 && (
@@ -293,7 +297,7 @@ export function RestockTable({
                           )}
                         </div>
                       </td>
-                      <td className="max-w-[180px] truncate px-3 py-2.5 text-slate-700">
+                      <td className="max-w-[180px] truncate px-3 py-2.5 text-slate-700 dark:text-slate-300">
                         {item.product_name}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">
@@ -305,26 +309,26 @@ export function RestockTable({
                           {item.risk_status ?? "PENDING"}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 font-medium text-slate-700">
+                      <td className="whitespace-nowrap px-3 py-2.5 font-medium text-slate-700 dark:text-slate-300">
                         {item.abc_class ?? "-"}
                         {item.xyz_class ?? "-"}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
-                        {formatNumber(item.current_stock)}
+                        {formatNumber(item.current_stock, locale)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">
-                        {formatNumber(item.on_order_qty)}
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600 dark:text-slate-400">
+                        {formatNumber(item.on_order_qty, locale)}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
-                        {formatNumber(item.reorder_point)}
+                        {formatNumber(item.reorder_point, locale)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">
-                        {formatNumber(item.eoq)}
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600 dark:text-slate-400">
+                        {formatNumber(item.eoq, locale)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600 dark:text-slate-400">
                         {item.order_multiple}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600 dark:text-slate-400">
                         {item.lead_time_mean !== null
                           ? `${item.lead_time_mean.toFixed(1)}±${(item.lead_time_std ?? 0).toFixed(1)}`
                           : `${item.lead_time_days}d`}
@@ -332,8 +336,8 @@ export function RestockTable({
                       <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
                         {item.days_until_stockout === null ? "60+" : item.days_until_stockout}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">
-                        {formatNumber(item.recommended_order_qty)}
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                        {formatNumber(item.recommended_order_qty, locale)}
                       </td>
                     </tr>
                   );
@@ -342,30 +346,30 @@ export function RestockTable({
             </table>
           </div>
 
-          <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-600">
+          <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
             <span>
-              Showing {(data.page - 1) * data.page_size + 1}–
-              {Math.min(data.page * data.page_size, data.total)} of {data.total} SKUs
+              {(data.page - 1) * data.page_size + 1}–
+              {Math.min(data.page * data.page_size, data.total)} / {data.total} SKUs
             </span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 disabled={page <= 1}
                 onClick={() => onPageChange(page - 1)}
-                className="rounded-md border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
+                className="rounded-md border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
               >
-                Previous
+                {t("table.previous")}
               </button>
               <span>
-                Page {data.page} of {totalPages}
+                {data.page} / {totalPages}
               </span>
               <button
                 type="button"
                 disabled={page >= totalPages}
                 onClick={() => onPageChange(page + 1)}
-                className="rounded-md border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40"
+                className="rounded-md border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
               >
-                Next
+                {t("table.next")}
               </button>
             </div>
           </div>

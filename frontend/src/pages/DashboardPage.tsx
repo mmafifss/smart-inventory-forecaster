@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3 } from "lucide-react";
+import { BarChart3, Monitor, Moon, Sun } from "lucide-react";
+import { useI18n } from "../i18n";
+import { useTheme, type ThemeMode } from "../lib/theme";
 import {
   ApiError,
   fetchCategories,
@@ -24,6 +26,8 @@ import { PurchaseOrdersPage } from "./PurchaseOrdersPage";
 
 export function DashboardPage() {
   const queryClient = useQueryClient();
+  const { t, locale, setLocale } = useI18n();
+  const { mode, setMode } = useTheme();
 
   const [activeView, setActiveView] = useState<"dashboard" | "purchase-orders">("dashboard");
   const [plannerOpen, setPlannerOpen] = useState(false);
@@ -179,50 +183,93 @@ export function DashboardPage() {
   const selectedProduct = allProductsQuery.data?.items.find(
     (p) => p.product_id === selectedProductId
   );
+  const currencyCode = featuresQuery.data?.currency_code ?? "USD";
+
+  const cycleTheme = () => {
+    const order: ThemeMode[] = ["system", "light", "dark"];
+    const next = order[(order.indexOf(mode) + 1) % order.length];
+    setMode(next);
+  };
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white">
               <BarChart3 className="h-4 w-4" />
             </div>
             <div>
-              <h1 className="text-lg font-bold tracking-tight text-slate-900">
-                Smart Demand &amp; Inventory Forecasting Engine
+              <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                {t("app.title")}
               </h1>
-              <p className="text-xs text-slate-500">
-                As-of Date: {summaryQuery.data?.as_of_date ?? "—"} ·{" "}
-                {summaryQuery.data?.total_skus ?? 0} Active SKUs
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t("app.asOf")}: {summaryQuery.data?.as_of_date ?? "—"} ·{" "}
+                {summaryQuery.data?.total_skus ?? 0} {t("app.activeSkus")}
               </p>
             </div>
           </div>
 
-          <nav className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <nav className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setActiveView("dashboard")}
+                className={`rounded-md px-3 py-1.5 font-medium ${
+                  activeView === "dashboard"
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                }`}
+              >
+                {t("nav.dashboard")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView("purchase-orders")}
+                className={`rounded-md px-3 py-1.5 font-medium ${
+                  activeView === "purchase-orders"
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                }`}
+              >
+                {t("nav.purchaseOrders")} ({summaryQuery.data?.open_po_count ?? 0})
+              </button>
+            </nav>
+
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
+              {(["en", "id"] as const).map((loc) => (
+                <button
+                  key={loc}
+                  type="button"
+                  onClick={() => setLocale(loc)}
+                  className={`rounded-md px-2 py-1 font-semibold uppercase ${
+                    locale === loc
+                      ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400"
+                  }`}
+                >
+                  {loc}
+                </button>
+              ))}
+            </div>
+
             <button
               type="button"
-              onClick={() => setActiveView("dashboard")}
-              className={`rounded-md px-3 py-1.5 font-medium ${
-                activeView === "dashboard"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+              onClick={cycleTheme}
+              aria-label="Toggle theme"
+              title={`Theme: ${mode}`}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
-              Forecast &amp; Restock
+              {mode === "dark" ? (
+                <Moon className="h-3.5 w-3.5" />
+              ) : mode === "light" ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : (
+                <Monitor className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">{t(`theme.${mode}`)}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveView("purchase-orders")}
-              className={`rounded-md px-3 py-1.5 font-medium ${
-                activeView === "purchase-orders"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              Purchase Orders ({summaryQuery.data?.open_po_count ?? 0})
-            </button>
-          </nav>
+          </div>
         </div>
       </header>
 
@@ -251,6 +298,7 @@ export function DashboardPage() {
 
         {activeView === "purchase-orders" ? (
           <PurchaseOrdersPage
+            currencyCode={currencyCode}
             onRunPipeline={handleRunPipeline}
             isPipelineRunning={activeRunId !== null}
           />
@@ -259,6 +307,7 @@ export function DashboardPage() {
             <KpiCards
               summary={summaryQuery.data}
               features={featuresQuery.data}
+              currencyCode={currencyCode}
               isLoading={summaryQuery.isLoading}
               isError={summaryQuery.isError}
               onRetry={() => summaryQuery.refetch()}
@@ -289,6 +338,7 @@ export function DashboardPage() {
               <div className="space-y-6">
                 <WhatIfSimulator
                   product={selectedProduct}
+                  currencyCode={currencyCode}
                   isLoading={allProductsQuery.isLoading}
                 />
                 <AbcXyzMatrix
@@ -342,6 +392,7 @@ export function DashboardPage() {
 
       <PrPlannerDrawer
         open={plannerOpen}
+        currencyCode={currencyCode}
         onClose={() => setPlannerOpen(false)}
         onCreatedPos={(cnt) => {
           setToast({

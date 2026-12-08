@@ -1,17 +1,20 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, ShoppingCart, X } from "lucide-react";
 import { createPurchaseOrders, planPurchaseRequisition } from "../api/client";
+import { useI18n } from "../i18n";
 import { buildApprovedPlanCsv, formatCurrency } from "../lib/format";
 import type { PlanResponse } from "../types/api";
 import { ErrorBanner } from "./Skeleton";
 
 interface Props {
   open: boolean;
+  currencyCode?: string;
   onClose: () => void;
   onCreatedPos: (count: number) => void;
 }
 
-export function PrPlannerDrawer({ open, onClose, onCreatedPos }: Props) {
+export function PrPlannerDrawer({ open, currencyCode = "USD", onClose, onCreatedPos }: Props) {
+  const { t, locale } = useI18n();
   const [budgetStr, setBudgetStr] = useState("50000");
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -75,22 +78,22 @@ export function PrPlannerDrawer({ open, onClose, onCreatedPos }: Props) {
     plan && plan.budget > 0 ? Math.min(100, (plan.budget_used / plan.budget) * 100) : 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40">
-      <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50">
+      <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl dark:bg-slate-900 dark:text-slate-100">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
-              Budget-Constrained PR Planner
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              {t("planner.title")}
             </h2>
-            <p className="text-xs text-slate-500">
-              Prioritizes CRITICAL → WARNING, ABC class, and days to stockout
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t("planner.subtitle")}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close PR planner"
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
           </button>
@@ -101,9 +104,9 @@ export function PrPlannerDrawer({ open, onClose, onCreatedPos }: Props) {
             <div className="flex-1">
               <label
                 htmlFor="pr-budget-input"
-                className="block text-xs font-medium text-slate-700"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
               >
-                Available Replenishment Budget
+                {t("planner.budgetLabel")} ({currencyCode})
               </label>
               <input
                 id="pr-budget-input"
@@ -112,7 +115,7 @@ export function PrPlannerDrawer({ open, onClose, onCreatedPos }: Props) {
                 step={500}
                 value={budgetStr}
                 onChange={(e) => setBudgetStr(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
             <button
@@ -121,7 +124,7 @@ export function PrPlannerDrawer({ open, onClose, onCreatedPos }: Props) {
               disabled={loading}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              {loading ? "Planning..." : "Run Plan"}
+              {loading ? t("planner.planning") : t("planner.runPlan")}
             </button>
           </div>
 
@@ -129,42 +132,42 @@ export function PrPlannerDrawer({ open, onClose, onCreatedPos }: Props) {
 
           {plan && (
             <>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <div className="flex justify-between text-xs font-medium text-slate-700">
-                  <span>Budget Used: {formatCurrency(plan.budget_used)}</span>
-                  <span>Remaining: {formatCurrency(plan.budget_remaining)}</span>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/60">
+                <div className="flex justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
+                  <span>Budget Used: {formatCurrency(plan.budget_used, currencyCode, locale)}</span>
+                  <span>Remaining: {formatCurrency(plan.budget_remaining, currencyCode, locale)}</span>
                 </div>
-                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
                   <div
                     className="h-full bg-blue-600 transition-all"
                     style={{ width: `${pctUsed}%` }}
                   />
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">
-                  <span className="inline-flex items-center gap-1 text-emerald-700">
+                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    {plan.approved.length} Approved
+                    {plan.approved.length} {t("planner.approved")}
                   </span>
-                  <span className="inline-flex items-center gap-1 text-amber-700">
+                  <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
                     <AlertTriangle className="h-3.5 w-3.5" />
-                    {plan.deferred.length} Deferred ({plan.residual_risk.critical_deferred_count}{" "}
+                    {plan.deferred.length} {t("planner.deferred")} ({plan.residual_risk.critical_deferred_count}{" "}
                     Critical)
                   </span>
-                  <span className="text-red-700 font-medium">
+                  <span className="font-medium text-red-700 dark:text-red-400">
                     Residual Lost Sales Risk:{" "}
-                    {formatCurrency(plan.residual_risk.estimated_lost_sales_value)}
+                    {formatCurrency(plan.residual_risk.estimated_lost_sales_value, currencyCode, locale)}
                   </span>
                 </div>
               </div>
 
               <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Approved ({plan.approved.length})
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  {t("planner.approved")} ({plan.approved.length})
                 </h3>
                 {plan.approved.length === 0 ? (
                   <p className="text-xs text-slate-400">No items fit in budget.</p>
                 ) : (
-                  <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                  <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
                     {plan.approved.map((a) => (
                       <div
                         key={a.product_id}
@@ -172,15 +175,15 @@ export function PrPlannerDrawer({ open, onClose, onCreatedPos }: Props) {
                       >
                         <div>
                           <span className="font-mono font-semibold">{a.sku_code}</span>{" "}
-                          <span className="text-slate-600">{a.product_name}</span>
+                          <span className="text-slate-600 dark:text-slate-400">{a.product_name}</span>
                           {a.is_partial && (
-                            <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                            <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
                               Partial ({a.approved_qty}/{a.recommended_order_qty})
                             </span>
                           )}
                         </div>
                         <div className="text-right font-semibold">
-                          {a.approved_qty} u · {formatCurrency(a.approved_cost)}
+                          {a.approved_qty} u · {formatCurrency(a.approved_cost, currencyCode, locale)}
                         </div>
                       </div>
                     ))}
@@ -190,27 +193,27 @@ export function PrPlannerDrawer({ open, onClose, onCreatedPos }: Props) {
 
               {plan.deferred.length > 0 && (
                 <div>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Deferred ({plan.deferred.length})
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    {t("planner.deferred")} ({plan.deferred.length})
                   </h3>
-                  <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/60">
+                  <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/60 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-800/40">
                     {plan.deferred.map((d) => (
                       <div
                         key={d.product_id}
-                        className="flex items-center justify-between px-3 py-2 text-xs text-slate-600"
+                        className="flex items-center justify-between px-3 py-2 text-xs text-slate-600 dark:text-slate-300"
                       >
                         <div>
-                          <span className="font-mono font-semibold text-slate-800">
+                          <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
                             {d.sku_code}
                           </span>{" "}
                           <span>{d.product_name}</span>
-                          <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold">
+                          <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold dark:bg-slate-700">
                             {d.risk_status}
                           </span>
                         </div>
                         <div className="text-right">
                           {d.recommended_order_qty} u ·{" "}
-                          {formatCurrency(d.recommended_order_qty * d.unit_cost)}
+                          {formatCurrency(d.recommended_order_qty * d.unit_cost, currencyCode, locale)}
                         </div>
                       </div>
                     ))}
@@ -221,15 +224,15 @@ export function PrPlannerDrawer({ open, onClose, onCreatedPos }: Props) {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3">
+        <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3 dark:border-slate-800">
           <button
             type="button"
             disabled={!plan || plan.approved.length === 0}
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Download className="h-3.5 w-3.5" />
-            Export Approved PO (CSV)
+            {t("planner.exportApproved")}
           </button>
 
           <button
@@ -239,27 +242,27 @@ export function PrPlannerDrawer({ open, onClose, onCreatedPos }: Props) {
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-40"
           >
             <ShoppingCart className="h-3.5 w-3.5" />
-            Create Purchase Orders
+            {t("planner.createPos")}
           </button>
         </div>
 
         {confirmOpen && plan && (
           <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/50 p-4">
-            <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
-              <h3 className="text-sm font-bold text-slate-900">
+            <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Confirm Purchase Order Creation
               </h3>
-              <p className="mt-2 text-xs text-slate-600">
+              <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
                 Create {plan.approved.length} OPEN purchase order(s) totaling{" "}
-                <strong>{formatCurrency(plan.budget_used)}</strong>?
+                <strong>{formatCurrency(plan.budget_used, currencyCode, locale)}</strong>?
               </p>
               <div className="mt-4 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setConfirmOpen(false)}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700"
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200"
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="button"
