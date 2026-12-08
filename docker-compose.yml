@@ -15,6 +15,7 @@ services:
       - ./database/migrations/004_phase4.sql:/docker-entrypoint-initdb.d/04_phase4.sql:ro
       - ./database/migrations/005_phase5.sql:/docker-entrypoint-initdb.d/05_phase5.sql:ro
       - ./database/migrations/006_phase6.sql:/docker-entrypoint-initdb.d/06_phase6.sql:ro
+      - ./database/migrations/007_phase7.sql:/docker-entrypoint-initdb.d/07_phase7.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sdife} -d ${POSTGRES_DB:-sdife}"]
       interval: 5s

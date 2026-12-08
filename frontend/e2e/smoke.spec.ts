@@ -27,6 +27,8 @@ test("SDIFE core flows: dashboard, theme, i18n, navigation, and alerts", async (
   await expect(page.getByText("Year-End Mega Sale")).toBeVisible();
   await page.getByRole("button", { name: "Warehouses" }).click();
   await expect(page.getByText("WH-CTR")).toBeVisible();
+  await page.getByRole("button", { name: "Sourcing" }).click();
+  await expect(page.getByText("Add / Update Offer")).toBeVisible();
 
   // Navigate to Transfers & Expiry
   await page.getByRole("button", { name: "Transfers & Expiry" }).click();

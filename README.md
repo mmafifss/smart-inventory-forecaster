@@ -174,13 +174,19 @@ docker compose up --build
 - **Inter-Warehouse Transfer Rebalancing (`stock_transfers`):** Automatically detects surplus vs. deficit warehouses (`analytics_engine/rebalancing.py`) and supports 1-click transfer requests with atomic `REQUESTED → IN_TRANSIT → COMPLETED / CANCELLED` lifecycle in `InventoryOpsPage` (`Transfers & Expiry`).
 - **FEFO Batch / Lot Expiry (`inventory_batches`):** Track lot codes and expiration dates per warehouse in **FEFO** (*First Expired, First Out*) order, monitor *Capital at Expiry Risk*, consume/write-off units, and receive deduplicated `EXPIRING_SOON` alerts (`expiry_warning_days` setting).
 
+## Phase 7 Features (Multi-Supplier Sourcing, Price Breaks & PO Approvals)
+
+- **Multi-Supplier Sourcing & Quantity Price Breaks (`supplier_products`):** Assign multiple suppliers per SKU with quantity discount tiers (`price_breaks_json`). `analytics_engine/price_breaks.py` evaluates **All-Units Discount EOQ** across suppliers and highlights the lowest total annual cost (`BEST`) in `MasterDataPage → Sourcing`.
+- **PO Approval Workflow (`PENDING_APPROVAL → OPEN | REJECTED`):** Configure `po_approval_threshold` in `SettingsPage`. POs exceeding the threshold require `ADMIN` approval (`PurchaseOrdersPage → Approve / Reject`).
+- **Optimal Budget Planner (`VALUE_PER_DOLLAR`):** Choose between `Priority (Greedy)` and `Value / Dollar (Optimal)` in `PrPlannerDrawer` to maximize prevented lost sales per dollar of budget.
+
 ## Testing
 
 ```bash
 pytest analytics_engine
 pytest backend
 cd frontend && npm run lint && npm run build
-bash scripts/smoke_phase6.sh http://localhost:5173/api
+bash scripts/smoke_phase7.sh http://localhost:5173/api
 cd frontend && npm run test:e2e
 ```
 
