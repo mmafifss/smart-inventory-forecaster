@@ -168,13 +168,19 @@ docker compose up --build
 - **Executive Reporting (`ReportsPage`):** Management KPIs, Critical Restock Priorities, and Supplier OTIF Scorecard with one-click **CSV (Excel)** and **Print / Save PDF** exports (`/api/reports/executive/export?format=csv|html`).
 - **Production Hardening & CI/E2E:** Structured JSON logging (`LOG_FORMAT=json`) with `X-Request-ID`, sliding-window IP rate limiter (`RATE_LIMIT_RPM`), Prometheus `/metrics` endpoint, GitHub Actions CI (`.github/workflows/ci.yml`), and Playwright E2E smoke tests (`frontend/e2e/smoke.spec.ts`).
 
+## Phase 6 Features (Multi-Warehouse & FEFO Batch Expiry)
+
+- **Multi-Warehouse & Stock Sync (`warehouses`, `warehouse_stock`):** Manage multiple warehouses (`WH-CTR`, `WH-WST`, `WH-EST` seeded by default) in `MasterDataPage → Warehouses`, target Purchase Orders to a specific `warehouse_id`, and keep `products.current_stock` synchronized as the aggregate sum.
+- **Inter-Warehouse Transfer Rebalancing (`stock_transfers`):** Automatically detects surplus vs. deficit warehouses (`analytics_engine/rebalancing.py`) and supports 1-click transfer requests with atomic `REQUESTED → IN_TRANSIT → COMPLETED / CANCELLED` lifecycle in `InventoryOpsPage` (`Transfers & Expiry`).
+- **FEFO Batch / Lot Expiry (`inventory_batches`):** Track lot codes and expiration dates per warehouse in **FEFO** (*First Expired, First Out*) order, monitor *Capital at Expiry Risk*, consume/write-off units, and receive deduplicated `EXPIRING_SOON` alerts (`expiry_warning_days` setting).
+
 ## Testing
 
 ```bash
 pytest analytics_engine
 pytest backend
 cd frontend && npm run lint && npm run build
-bash scripts/smoke_phase5.sh http://localhost:5173/api
+bash scripts/smoke_phase6.sh http://localhost:5173/api
 cd frontend && npm run test:e2e
 ```
 

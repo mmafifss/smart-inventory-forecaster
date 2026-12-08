@@ -21,10 +21,18 @@ test("SDIFE core flows: dashboard, theme, i18n, navigation, and alerts", async (
   await page.getByRole("button", { name: "Reports" }).click();
   await expect(page.getByText("Executive Inventory & Supplier Report")).toBeVisible();
 
-  // Navigate to Master Data -> Promo Calendar
+  // Navigate to Master Data -> Promo Calendar & Warehouses
   await page.getByRole("button", { name: "Master Data" }).click();
   await page.getByRole("button", { name: "Promo Calendar" }).click();
   await expect(page.getByText("Year-End Mega Sale")).toBeVisible();
+  await page.getByRole("button", { name: "Warehouses" }).click();
+  await expect(page.getByText("WH-CTR")).toBeVisible();
+
+  // Navigate to Transfers & Expiry
+  await page.getByRole("button", { name: "Transfers & Expiry" }).click();
+  await expect(page.getByText("Rebalancing Recommendations")).toBeVisible();
+  await page.getByRole("button", { name: "FEFO Batch Expiry" }).click();
+  await expect(page.getByText("Capital at Expiry Risk")).toBeVisible();
 
   // Open Alerts Drawer
   await page.getByRole("button", { name: "Alert Center" }).click();
