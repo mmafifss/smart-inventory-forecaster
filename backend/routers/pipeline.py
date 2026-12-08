@@ -5,13 +5,14 @@ from __future__ import annotations
 import subprocess
 import sys
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
 from backend.schemas import (
     PipelineAccuracyItem,
+    PipelineRunListResponse,
     PipelineRunResponse,
     PipelineTriggerResponse,
 )
@@ -43,6 +44,36 @@ def trigger_pipeline_run(db: Session = Depends(get_db)) -> PipelineTriggerRespon
     return PipelineTriggerResponse(run_id=run_id, status="RUNNING")
 
 
+@router.get("/runs", response_model=PipelineRunListResponse)
+def list_pipeline_runs(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> PipelineRunListResponse:
+    """[P3-OPS-01] Return paginated pipeline run history, newest first."""
+    total = int(db.execute(text("SELECT COUNT(*) FROM pipeline_runs")).scalar_one())
+    offset = (page - 1) * page_size
+    rows = db.execute(
+        text(
+            """
+            SELECT run_id, status, started_at, finished_at, as_of_date,
+                   skus_processed, skus_failed, avg_mape, avg_wape,
+                   duration_seconds, error_message, feature_flags
+            FROM pipeline_runs
+            ORDER BY run_id DESC
+            LIMIT :limit OFFSET :offset
+            """
+        ),
+        {"limit": page_size, "offset": offset},
+    ).mappings().all()
+    return PipelineRunListResponse(
+        items=[_row_to_run(dict(r)) for r in rows],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
 @router.get("/runs/latest", response_model=PipelineRunResponse)
 def get_latest_pipeline_run(db: Session = Depends(get_db)) -> PipelineRunResponse:
     """Return the most recent pipeline_runs record."""
@@ -51,7 +82,7 @@ def get_latest_pipeline_run(db: Session = Depends(get_db)) -> PipelineRunRespons
             """
             SELECT run_id, status, started_at, finished_at, as_of_date,
                    skus_processed, skus_failed, avg_mape, avg_wape,
-                   duration_seconds, error_message
+                   duration_seconds, error_message, feature_flags
             FROM pipeline_runs
             ORDER BY run_id DESC
             LIMIT 1
@@ -71,7 +102,7 @@ def get_pipeline_run(run_id: int, db: Session = Depends(get_db)) -> PipelineRunR
             """
             SELECT run_id, status, started_at, finished_at, as_of_date,
                    skus_processed, skus_failed, avg_mape, avg_wape,
-                   duration_seconds, error_message
+                   duration_seconds, error_message, feature_flags
             FROM pipeline_runs
             WHERE run_id = :rid
             """
@@ -130,4 +161,5 @@ def _row_to_run(r: dict) -> PipelineRunResponse:
         avg_wape=float(r["avg_wape"]) if r["avg_wape"] is not None else None,
         duration_seconds=float(r["duration_seconds"]) if r["duration_seconds"] is not None else None,
         error_message=r["error_message"],
+        feature_flags=r.get("feature_flags"),
     )

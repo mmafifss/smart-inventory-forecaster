@@ -185,6 +185,14 @@ class PipelineRunResponse(BaseModel):
     avg_wape: float | None = None
     duration_seconds: float | None = None
     error_message: str | None = None
+    feature_flags: dict | None = None
+
+
+class PipelineRunListResponse(BaseModel):
+    items: list[PipelineRunResponse]
+    total: int
+    page: int
+    page_size: int
 
 
 class PipelineAccuracyItem(BaseModel):
@@ -385,3 +393,18 @@ class SettingsUpdateRequest(BaseModel):
 class SettingsUpdateResponse(BaseModel):
     settings: list[SettingItemOut]
     analytics_stale: bool = False
+
+
+class ImportErrorItem(BaseModel):
+    row: int
+    field: str
+    message: str
+
+
+class ImportSummaryResponse(BaseModel):
+    dry_run: bool
+    rows_total: int
+    rows_inserted_or_updated: int
+    rows_failed: int
+    errors: list[ImportErrorItem]
+    analytics_stale: bool = True

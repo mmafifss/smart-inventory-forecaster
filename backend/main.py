@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from analytics_engine.settings_loader import load_runtime_settings
 from backend.database import get_db
-from backend.routers import dashboard, master, pipeline, products, purchase_orders, settings
+from backend.routers import dashboard, imports, master, pipeline, products, purchase_orders, settings
 from backend.schemas import HealthResponse
 
 app = FastAPI(
@@ -56,3 +56,4 @@ app.include_router(purchase_orders.router)
 app.include_router(purchase_orders.plan_router)
 app.include_router(master.router)
 app.include_router(settings.router)
+app.include_router(imports.router)
