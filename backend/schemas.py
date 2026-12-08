@@ -760,3 +760,60 @@ class BatchCreateRequest(BaseModel):
 
 class BatchConsumeRequest(BaseModel):
     quantity: int = Field(gt=0)
+
+
+class PriceBreakTier(BaseModel):
+    min_qty: int = Field(gt=0)
+    discount_pct: float = Field(ge=0.0, le=50.0)
+
+
+class PriceBreakCandidateOut(BaseModel):
+    qty: int
+    unit_cost: float
+    discount_pct: float
+    total_annual_cost: float
+
+
+class PriceBreakEvalOut(BaseModel):
+    optimal_qty: int
+    optimal_unit_cost: float
+    applied_discount_pct: float
+    total_annual_cost: float
+    base_qty: int
+    base_total_annual_cost: float
+    annual_savings: float
+    candidates: list[PriceBreakCandidateOut]
+
+
+class SupplierProductOut(BaseModel):
+    sp_id: int
+    product_id: int
+    supplier_id: int
+    supplier_code: str
+    supplier_name: str
+    unit_cost: float
+    lead_time_days: int
+    min_order_qty: int
+    is_primary: bool
+    price_breaks: list[PriceBreakTier]
+    is_active: bool
+    eval: PriceBreakEvalOut
+
+
+class ProductSourcingResponse(BaseModel):
+    product_id: int
+    sku_code: str
+    product_name: str
+    annual_demand: float
+    recommended_supplier_id: int | None = None
+    offers: list[SupplierProductOut]
+
+
+class SupplierProductUpsertRequest(BaseModel):
+    product_id: int
+    supplier_id: int
+    unit_cost: float = Field(ge=0.0)
+    lead_time_days: int = Field(default=7, ge=1, le=45)
+    min_order_qty: int = Field(default=1, ge=1)
+    is_primary: bool = False
+    price_breaks: list[PriceBreakTier] = Field(default_factory=list)

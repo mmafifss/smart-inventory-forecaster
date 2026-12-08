@@ -106,6 +106,11 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
         "category": "inventory",
         "description": "Days before expiry_date to flag batches as EXPIRING_SOON",
     },
+    "po_approval_threshold": {
+        "value": 0.0,
+        "category": "inventory",
+        "description": "PO value above which ADMIN approval is required (0 = disabled)",
+    },
 }
 
 

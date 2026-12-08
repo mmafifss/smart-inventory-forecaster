@@ -118,6 +118,13 @@ def update_settings(
             if not (1 <= iv <= 365):
                 raise HTTPException(status_code=422, detail="expiry_warning_days must be between 1 and 365")
             normalized[k] = iv
+        elif k == "po_approval_threshold":
+            if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)):
+                raise HTTPException(status_code=422, detail="po_approval_threshold must be numeric")
+            fv = float(raw_val)
+            if fv < 0.0:
+                raise HTTPException(status_code=422, detail="po_approval_threshold must be >= 0")
+            normalized[k] = round(fv, 2)
         elif k == "review_cycle_days":
             if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)) or int(raw_val) != float(raw_val):
                 raise HTTPException(status_code=422, detail="review_cycle_days must be an integer")

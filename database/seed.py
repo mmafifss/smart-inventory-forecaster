@@ -668,6 +668,46 @@ def seed_database(if_empty: bool = False, reset: bool = False, phase2: bool = Fa
                     """
                 )
             )
+        if conn.execute(text("SELECT to_regclass('public.supplier_products')")).scalar_one() is not None:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO supplier_products (
+                      product_id, supplier_id, unit_cost, lead_time_days, min_order_qty, is_primary, price_breaks_json
+                    )
+                    SELECT
+                      p.product_id, p.supplier_id, p.unit_cost, p.lead_time_days, p.min_order_qty, TRUE,
+                      '[{"min_qty": 100, "discount_pct": 5.0}, {"min_qty": 250, "discount_pct": 10.0}]'::jsonb
+                    FROM products p
+                    WHERE p.is_active = TRUE AND p.supplier_id IS NOT NULL
+                    ON CONFLICT (product_id, supplier_id) DO NOTHING
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO supplier_products (
+                      product_id, supplier_id, unit_cost, lead_time_days, min_order_qty, is_primary, price_breaks_json
+                    )
+                    SELECT
+                      p.product_id, s2.supplier_id, ROUND(p.unit_cost * 1.06, 2),
+                      GREATEST(1, p.lead_time_days - 1), p.min_order_qty, FALSE,
+                      '[{"min_qty": 150, "discount_pct": 8.0}]'::jsonb
+                    FROM (
+                      SELECT product_id, supplier_id, unit_cost, lead_time_days, min_order_qty
+                      FROM products WHERE is_active = TRUE AND supplier_id IS NOT NULL
+                      ORDER BY product_id ASC LIMIT 10
+                    ) p
+                    CROSS JOIN LATERAL (
+                      SELECT supplier_id FROM suppliers
+                      WHERE is_active = TRUE AND supplier_id <> p.supplier_id
+                      ORDER BY supplier_id ASC LIMIT 1
+                    ) s2
+                    ON CONFLICT (product_id, supplier_id) DO NOTHING
+                    """
+                )
+            )
 
     truth_path = Path(__file__).resolve().parent / "seed_truth.csv"
     with truth_path.open("w", newline="", encoding="utf-8") as fh:
