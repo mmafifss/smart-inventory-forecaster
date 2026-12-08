@@ -228,6 +228,7 @@ class PipelineAccuracyItem(BaseModel):
 class PurchaseOrderItemIn(BaseModel):
     product_id: int
     quantity: int = Field(gt=0)
+    warehouse_id: int | None = None
 
 
 class PurchaseOrderCreateRequest(BaseModel):
@@ -239,6 +240,8 @@ class PurchaseOrderOut(BaseModel):
     product_id: int
     supplier_id: int | None = None
     supplier_name: str | None = None
+    warehouse_id: int | None = None
+    warehouse_name: str | None = None
     sku_code: str | None = None
     product_name: str | None = None
     order_date: dt.date
@@ -261,6 +264,8 @@ class PurchaseOrderListResponse(BaseModel):
 class PurchaseOrderReceiveRequest(BaseModel):
     quantity_received: int = Field(ge=0)
     received_date: dt.date | None = None
+    lot_code: str | None = None
+    expiry_date: dt.date | None = None
 
 
 class PurchaseOrderReceiveResponse(PurchaseOrderOut):
@@ -629,3 +634,44 @@ class ExecutiveReportResponse(BaseModel):
     top_critical_skus: list[ExecutiveSkuItem]
     top_overstock_skus: list[ExecutiveSkuItem]
     supplier_scorecard: list[SupplierScorecardItem]
+
+
+class WarehouseOut(BaseModel):
+    warehouse_id: int
+    code: str
+    name: str
+    region: str | None = None
+    is_default: bool
+    is_active: bool
+    created_at: dt.datetime | None = None
+    sku_count: int = 0
+    total_units: int = 0
+
+
+class WarehouseCreateRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=20)
+    name: str = Field(min_length=1, max_length=120)
+    region: str | None = Field(default=None, max_length=80)
+    is_default: bool = False
+
+
+class WarehouseUpdateRequest(BaseModel):
+    code: str | None = Field(default=None, min_length=1, max_length=20)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    region: str | None = Field(default=None, max_length=80)
+    is_default: bool | None = None
+    is_active: bool | None = None
+
+
+class WarehouseStockItem(BaseModel):
+    warehouse_id: int
+    warehouse_code: str
+    warehouse_name: str
+    product_id: int
+    sku_code: str
+    product_name: str
+    category: str
+    quantity: int
+    local_min_stock: int
+    unit_cost: float
+    stock_value: float

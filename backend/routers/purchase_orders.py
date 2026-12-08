@@ -13,6 +13,7 @@ from analytics_engine.planner import plan as run_pr_plan
 from backend.audit import record_audit
 from backend.auth import Actor, require_role
 from backend.database import get_db
+from backend.routers.warehouses import sync_product_stock
 from backend.schemas import (
     PlanRequest,
     PlanResponse,
@@ -33,6 +34,8 @@ def _row_to_po(r: dict) -> PurchaseOrderOut:
         product_id=int(r["product_id"]),
         supplier_id=int(r["supplier_id"]) if r.get("supplier_id") is not None else None,
         supplier_name=r.get("supplier_name"),
+        warehouse_id=int(r["warehouse_id"]) if r.get("warehouse_id") is not None else None,
+        warehouse_name=r.get("warehouse_name"),
         sku_code=r.get("sku_code"),
         product_name=r.get("product_name"),
         order_date=r["order_date"],
@@ -94,6 +97,14 @@ def create_purchase_orders(
     if errors:
         raise HTTPException(status_code=422, detail="; ".join(errors))
 
+    default_wh = db.execute(
+        text("SELECT warehouse_id, name FROM warehouses WHERE is_active = TRUE ORDER BY is_default DESC, warehouse_id ASC LIMIT 1")
+    ).mappings().first()
+    wh_rows = db.execute(
+        text("SELECT warehouse_id, name FROM warehouses WHERE is_active = TRUE")
+    ).mappings().all()
+    wh_map = {int(w["warehouse_id"]): str(w["name"]) for w in wh_rows}
+
     created: list[PurchaseOrderOut] = []
     for item in payload.items:
         prod = by_pid[item.product_id]
@@ -101,21 +112,26 @@ def create_purchase_orders(
         l_days = max(1, min(45, math.ceil(float(l_eff)))) if l_eff is not None else int(prod["lead_time_days"])
         expected_date = order_date + dt.timedelta(days=l_days)
 
+        target_wh_id = item.warehouse_id if item.warehouse_id is not None else (int(default_wh["warehouse_id"]) if default_wh else None)
+        if item.warehouse_id is not None and item.warehouse_id not in wh_map:
+            raise HTTPException(status_code=422, detail=f"Invalid or inactive warehouse_id {item.warehouse_id}")
+
         inserted = db.execute(
             text(
                 """
                 INSERT INTO purchase_orders (
-                    product_id, supplier_id, order_date, expected_date, quantity_ordered, unit_cost, status
+                    product_id, supplier_id, warehouse_id, order_date, expected_date, quantity_ordered, unit_cost, status
                 ) VALUES (
-                    :pid, :sup_id, :order_date, :expected_date, :qty, :unit_cost, 'OPEN'
+                    :pid, :sup_id, :wh_id, :order_date, :expected_date, :qty, :unit_cost, 'OPEN'
                 )
-                RETURNING po_id, product_id, supplier_id, order_date, expected_date, received_date,
+                RETURNING po_id, product_id, supplier_id, warehouse_id, order_date, expected_date, received_date,
                           quantity_ordered, quantity_received, unit_cost, status, actual_lead_time_days
                 """
             ),
             {
                 "pid": item.product_id,
                 "sup_id": prod["supplier_id"],
+                "wh_id": target_wh_id,
                 "order_date": order_date,
                 "expected_date": expected_date,
                 "qty": item.quantity,
@@ -127,6 +143,7 @@ def create_purchase_orders(
             _row_to_po(
                 {
                     **dict(inserted),
+                    "warehouse_name": wh_map.get(target_wh_id) if target_wh_id else None,
                     "sku_code": prod["sku_code"],
                     "product_name": prod["product_name"],
                 }
@@ -181,13 +198,15 @@ def list_purchase_orders(
     rows = db.execute(
         text(
             f"""
-            SELECT po.po_id, po.product_id, po.supplier_id, s.supplier_name, p.sku_code, p.product_name,
+            SELECT po.po_id, po.product_id, po.supplier_id, s.supplier_name,
+                   po.warehouse_id, w.name AS warehouse_name, p.sku_code, p.product_name,
                    po.order_date, po.expected_date, po.received_date,
                    po.quantity_ordered, po.quantity_received, po.unit_cost,
                    po.status, po.actual_lead_time_days
             FROM purchase_orders po
             JOIN products p ON p.product_id = po.product_id
             LEFT JOIN suppliers s ON s.supplier_id = po.supplier_id
+            LEFT JOIN warehouses w ON w.warehouse_id = po.warehouse_id
             {where_sql}
             ORDER BY CASE po.status WHEN 'OPEN' THEN 1 WHEN 'RECEIVED' THEN 2 ELSE 3 END,
                      po.po_id DESC
@@ -258,19 +277,62 @@ def receive_purchase_order(
         },
     ).mappings().one()
 
-    new_stock = int(
+    target_wh_id = po.get("warehouse_id")
+    if target_wh_id is None:
+        target_wh_id = db.execute(
+            text("SELECT warehouse_id FROM warehouses WHERE is_active = TRUE ORDER BY is_default DESC, warehouse_id ASC LIMIT 1")
+        ).scalar_one_or_none()
+
+    pid = int(po["product_id"])
+    if target_wh_id is not None and payload.quantity_received > 0:
         db.execute(
             text(
                 """
-                UPDATE products
-                SET current_stock = current_stock + :qty_recv
-                WHERE product_id = :pid
-                RETURNING current_stock
+                INSERT INTO warehouse_stock (warehouse_id, product_id, quantity, local_min_stock)
+                VALUES (:wid, :pid, :qty, 0)
+                ON CONFLICT (warehouse_id, product_id) DO UPDATE SET
+                    quantity = warehouse_stock.quantity + EXCLUDED.quantity,
+                    updated_at = CURRENT_TIMESTAMP
                 """
             ),
-            {"qty_recv": payload.quantity_received, "pid": int(po["product_id"])},
-        ).scalar_one()
-    )
+            {"wid": int(target_wh_id), "pid": pid, "qty": payload.quantity_received},
+        )
+        new_stock = sync_product_stock(db, pid)
+    else:
+        new_stock = int(
+            db.execute(
+                text(
+                    """
+                    UPDATE products
+                    SET current_stock = current_stock + :qty_recv
+                    WHERE product_id = :pid
+                    RETURNING current_stock
+                    """
+                ),
+                {"qty_recv": payload.quantity_received, "pid": pid},
+            ).scalar_one()
+        )
+
+    if payload.lot_code and payload.expiry_date and target_wh_id is not None and payload.quantity_received > 0:
+        db.execute(
+            text(
+                """
+                INSERT INTO inventory_batches (product_id, warehouse_id, lot_code, quantity, expiry_date, received_date)
+                VALUES (:pid, :wid, :lot, :qty, :exp, :rdate)
+                ON CONFLICT (product_id, warehouse_id, lot_code) DO UPDATE SET
+                    quantity = inventory_batches.quantity + EXCLUDED.quantity,
+                    expiry_date = EXCLUDED.expiry_date
+                """
+            ),
+            {
+                "pid": pid,
+                "wid": int(target_wh_id),
+                "lot": payload.lot_code.strip(),
+                "qty": payload.quantity_received,
+                "exp": payload.expiry_date,
+                "rdate": recv_date,
+            },
+        )
 
     db.execute(
         text(

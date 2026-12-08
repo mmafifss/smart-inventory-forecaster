@@ -87,6 +87,17 @@ def test_purchase_orders_lifecycle_create_receive_cancel() -> None:
                 {"ids": [po1_id, po2_id]},
             )
             db.execute(
+                text(
+                    """
+                    UPDATE warehouse_stock
+                    SET quantity = GREATEST(0, quantity - :qty)
+                    WHERE product_id = :pid
+                      AND warehouse_id = (SELECT warehouse_id FROM warehouses WHERE is_default = TRUE LIMIT 1)
+                    """
+                ),
+                {"qty": valid_qty, "pid": pid},
+            )
+            db.execute(
                 text("UPDATE products SET current_stock = :stk WHERE product_id = :pid"),
                 {"stk": int(prod["current_stock"]), "pid": pid},
             )

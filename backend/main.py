@@ -17,7 +17,7 @@ from backend.auth import ensure_default_users
 from backend.database import SessionLocal, get_db
 from backend.logging_config import configure_logging
 from backend.middleware import ObservabilityMiddleware
-from backend.routers import alerts, auth, dashboard, imports, master, pipeline, products, promo_events, purchase_orders, reports, settings, suppliers
+from backend.routers import alerts, auth, dashboard, imports, master, pipeline, products, promo_events, purchase_orders, reports, settings, suppliers, warehouses
 from backend.scheduler import scheduler_loop
 from backend.schemas import HealthResponse
 
@@ -97,4 +97,6 @@ app.include_router(audit.router)
 app.include_router(alerts.router)
 app.include_router(promo_events.router)
 app.include_router(reports.router)
+app.include_router(warehouses.router)
+app.include_router(warehouses.stock_router)
 app.include_router(metrics.router)

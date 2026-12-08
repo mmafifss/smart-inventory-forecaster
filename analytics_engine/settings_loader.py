@@ -101,6 +101,11 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
         "category": "general",
         "description": "Preferred UTC hour (0-23) for daily runs",
     },
+    "expiry_warning_days": {
+        "value": 30,
+        "category": "inventory",
+        "description": "Days before expiry_date to flag batches as EXPIRING_SOON",
+    },
 }
 
 

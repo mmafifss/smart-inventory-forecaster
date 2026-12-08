@@ -616,6 +616,58 @@ def seed_database(if_empty: bool = False, reset: bool = False, phase2: bool = Fa
                     """
                 )
             )
+        if conn.execute(text("SELECT to_regclass('public.warehouse_stock')")).scalar_one() is not None:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO warehouse_stock (warehouse_id, product_id, quantity, local_min_stock)
+                    SELECT
+                      w.warehouse_id,
+                      p.product_id,
+                      CASE w.code
+                        WHEN 'WH-CTR' THEN FLOOR(p.current_stock * 0.55)::INTEGER
+                        WHEN 'WH-WST' THEN FLOOR(p.current_stock * 0.25)::INTEGER
+                        ELSE GREATEST(0, p.current_stock - FLOOR(p.current_stock * 0.55)::INTEGER - FLOOR(p.current_stock * 0.25)::INTEGER)
+                      END,
+                      0
+                    FROM products p
+                    CROSS JOIN warehouses w
+                    WHERE w.code IN ('WH-CTR', 'WH-WST', 'WH-EST')
+                      AND NOT EXISTS (SELECT 1 FROM warehouse_stock ws WHERE ws.product_id = p.product_id)
+                    ON CONFLICT (warehouse_id, product_id) DO NOTHING
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    UPDATE purchase_orders
+                    SET warehouse_id = (SELECT warehouse_id FROM warehouses WHERE is_default = TRUE LIMIT 1)
+                    WHERE warehouse_id IS NULL
+                    """
+                )
+            )
+        if conn.execute(text("SELECT to_regclass('public.inventory_batches')")).scalar_one() is not None:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO inventory_batches (product_id, warehouse_id, lot_code, quantity, expiry_date, received_date)
+                    SELECT
+                      p.product_id,
+                      (SELECT warehouse_id FROM warehouses WHERE code = 'WH-CTR' LIMIT 1),
+                      'LOT-' || p.sku_code || '-A',
+                      GREATEST(1, LEAST(20, FLOOR(p.current_stock * 0.2)::INTEGER)),
+                      CURRENT_DATE + INTERVAL '14 days',
+                      CURRENT_DATE - INTERVAL '45 days'
+                    FROM products p
+                    WHERE p.is_active = TRUE
+                      AND LOWER(p.category) = 'fmcg'
+                      AND p.current_stock > 0
+                      AND NOT EXISTS (SELECT 1 FROM inventory_batches WHERE lot_code = 'LOT-' || p.sku_code || '-A')
+                    ON CONFLICT (product_id, warehouse_id, lot_code) DO NOTHING
+                    """
+                )
+            )
 
     truth_path = Path(__file__).resolve().parent / "seed_truth.csv"
     with truth_path.open("w", newline="", encoding="utf-8") as fh:

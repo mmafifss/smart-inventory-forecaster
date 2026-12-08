@@ -111,6 +111,13 @@ def update_settings(
             if not (0 <= iv <= 23):
                 raise HTTPException(status_code=422, detail="scheduler_hour_utc must be between 0 and 23")
             normalized[k] = iv
+        elif k == "expiry_warning_days":
+            if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)) or int(raw_val) != float(raw_val):
+                raise HTTPException(status_code=422, detail="expiry_warning_days must be an integer")
+            iv = int(raw_val)
+            if not (1 <= iv <= 365):
+                raise HTTPException(status_code=422, detail="expiry_warning_days must be between 1 and 365")
+            normalized[k] = iv
         elif k == "review_cycle_days":
             if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)) or int(raw_val) != float(raw_val):
                 raise HTTPException(status_code=422, detail="review_cycle_days must be an integer")
