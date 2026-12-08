@@ -247,8 +247,11 @@ export interface PurchaseOrderOut {
   quantity_ordered: number;
   quantity_received: number;
   unit_cost: number;
-  status: "OPEN" | "RECEIVED" | "CANCELLED";
+  status: "PENDING_APPROVAL" | "OPEN" | "RECEIVED" | "CANCELLED" | "REJECTED";
   actual_lead_time_days: number | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  rejection_reason?: string | null;
 }
 
 export interface PurchaseOrderListResponse {
@@ -585,4 +588,43 @@ export interface BatchSummaryOut {
   expired_units: number;
   expiring_soon_units: number;
   capital_at_expiry_risk: number;
+}
+
+export interface PriceBreakTier {
+  min_qty: number;
+  discount_pct: number;
+}
+
+export interface PriceBreakEvalOut {
+  optimal_qty: number;
+  optimal_unit_cost: number;
+  applied_discount_pct: number;
+  total_annual_cost: number;
+  base_qty: number;
+  base_total_annual_cost: number;
+  annual_savings: number;
+}
+
+export interface SupplierProductOut {
+  sp_id: number;
+  product_id: number;
+  supplier_id: number;
+  supplier_code: string;
+  supplier_name: string;
+  unit_cost: number;
+  lead_time_days: number;
+  min_order_qty: number;
+  is_primary: boolean;
+  price_breaks: PriceBreakTier[];
+  is_active: boolean;
+  eval: PriceBreakEvalOut;
+}
+
+export interface ProductSourcingResponse {
+  product_id: number;
+  sku_code: string;
+  product_name: string;
+  annual_demand: number;
+  recommended_supplier_id: number | null;
+  offers: SupplierProductOut[];
 }

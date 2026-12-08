@@ -160,6 +160,13 @@ export const en = {
   "batches.register": "Register Batch",
   "batches.consume": "Consume",
   "batches.riskCapital": "Capital at Expiry Risk",
+  "sourcing.tabTitle": "Sourcing",
+  "sourcing.addOffer": "Add / Update Offer",
+  "po.approve": "Approve",
+  "po.reject": "Reject",
+  "planner.strategy": "Allocation Strategy",
+  "planner.greedy": "Priority (Greedy)",
+  "planner.valuePerDollar": "Value / Dollar (Optimal)",
 } as const;
 
 export type TranslationKey = keyof typeof en;

@@ -162,4 +162,11 @@ export const id: Translations = {
   "batches.register": "Catat Batch",
   "batches.consume": "Konsumsi",
   "batches.riskCapital": "Modal Berisiko Kadaluarsa",
+  "sourcing.tabTitle": "Sourcing & Diskon",
+  "sourcing.addOffer": "Tambah / Ubah Penawaran",
+  "po.approve": "Setujui",
+  "po.reject": "Tolak",
+  "planner.strategy": "Strategi Alokasi",
+  "planner.greedy": "Prioritas (Greedy)",
+  "planner.valuePerDollar": "Nilai / Dolar (Optimal)",
 };

@@ -20,6 +20,7 @@ import type {
   PlanResponse,
   ProductForecastResponse,
   ProductLeadTimeResponse,
+  ProductSourcingResponse,
   ProductsResponse,
   PromoEventOut,
   PurchaseOrderListResponse,
@@ -154,11 +155,14 @@ export function fetchProductLeadTime(productId: number): Promise<ProductLeadTime
   return requestJson<ProductLeadTimeResponse>(`/api/products/${productId}/lead-time`);
 }
 
-export function planPurchaseRequisition(budget: number): Promise<PlanResponse> {
+export function planPurchaseRequisition(
+  budget: number,
+  strategy: "GREEDY" | "VALUE_PER_DOLLAR" = "GREEDY"
+): Promise<PlanResponse> {
   return requestJson<PlanResponse>("/api/purchase-requisition/plan", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ budget }),
+    body: JSON.stringify({ budget, strategy }),
   });
 }
 
@@ -604,5 +608,44 @@ export function consumeBatch(batchId: number, quantity: number): Promise<BatchOu
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ quantity }),
+  });
+}
+
+// --- Phase 7: Multi-Supplier Sourcing & PO Approvals ---
+export function fetchProductSourcing(productId: number): Promise<ProductSourcingResponse> {
+  return requestJson<ProductSourcingResponse>(`/api/sourcing/products/${productId}`);
+}
+
+export function upsertSupplierProduct(body: {
+  product_id: number;
+  supplier_id: number;
+  unit_cost: number;
+  lead_time_days: number;
+  min_order_qty: number;
+  is_primary: boolean;
+  price_breaks: { min_qty: number; discount_pct: number }[];
+}): Promise<ProductSourcingResponse> {
+  return requestJson<ProductSourcingResponse>("/api/sourcing/supplier-products", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteSupplierProduct(spId: number): Promise<{ sp_id: number; is_active: boolean }> {
+  return requestJson<{ sp_id: number; is_active: boolean }>(`/api/sourcing/supplier-products/${spId}`, {
+    method: "DELETE",
+  });
+}
+
+export function approvePurchaseOrder(poId: number): Promise<PurchaseOrderOut> {
+  return requestJson<PurchaseOrderOut>(`/api/purchase-orders/${poId}/approve`, { method: "POST" });
+}
+
+export function rejectPurchaseOrder(poId: number, reason?: string): Promise<PurchaseOrderOut> {
+  return requestJson<PurchaseOrderOut>(`/api/purchase-orders/${poId}/reject`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason: reason ?? null }),
   });
 }
