@@ -17,7 +17,7 @@ ALL_CELLS = [f"{a}{x}" for a in ("A", "B", "C") for x in ("X", "Y", "Z")]
 @router.get("/summary", response_model=DashboardSummary)
 def get_dashboard_summary(db: Session = Depends(get_db)) -> DashboardSummary:
     """Return top-level KPIs, 9-cell ABC-XYZ matrix, and latest pipeline run."""
-    total_skus = int(db.execute(text("SELECT COUNT(*) FROM products")).scalar_one())
+    total_skus = int(db.execute(text("SELECT COUNT(*) FROM products WHERE is_active = TRUE")).scalar_one())
 
     agg = db.execute(
         text(
@@ -49,6 +49,7 @@ def get_dashboard_summary(db: Session = Depends(get_db)) -> DashboardSummary:
                 ) AS avg_lt_cv
             FROM products p
             LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
+            WHERE p.is_active = TRUE
             """
         )
     ).mappings().one()
@@ -77,12 +78,15 @@ def get_dashboard_summary(db: Session = Depends(get_db)) -> DashboardSummary:
         text(
             """
             SELECT
-                abc_class || xyz_class AS cell,
+                ia.abc_class || ia.xyz_class AS cell,
                 COUNT(*) AS sku_count,
-                COALESCE(SUM(total_revenue_90d), 0) AS revenue
-            FROM inventory_analytics
-            WHERE abc_class IS NOT NULL AND xyz_class IS NOT NULL
-            GROUP BY abc_class, xyz_class
+                COALESCE(SUM(ia.total_revenue_90d), 0) AS revenue
+            FROM inventory_analytics ia
+            JOIN products p ON p.product_id = ia.product_id
+            WHERE p.is_active = TRUE
+              AND ia.abc_class IS NOT NULL
+              AND ia.xyz_class IS NOT NULL
+            GROUP BY ia.abc_class, ia.xyz_class
             """
         )
     ).mappings().all()

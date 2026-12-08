@@ -110,6 +110,7 @@ def run_pipeline(
                                lead_time_days, min_order_qty,
                                ordering_cost, holding_cost_rate, order_multiple
                         FROM products
+                        WHERE is_active = TRUE
                         ORDER BY product_id
                         """
                     )

@@ -51,6 +51,8 @@ class ProductItem(BaseModel):
     sku_code: str
     product_name: str
     category: str
+    category_id: int | None = None
+    is_active: bool = True
     unit_cost: float
     selling_price: float
     current_stock: int
@@ -305,3 +307,64 @@ class PlanResponse(BaseModel):
     budget_used: float
     budget_remaining: float
     residual_risk: ResidualRiskOut
+
+
+class CategoryOut(BaseModel):
+    category_id: int
+    code: str
+    name: str
+    description: str | None = None
+    is_active: bool
+    created_at: dt.datetime | None = None
+    sku_count: int = 0
+
+
+class CategoryCreateRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=20)
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = None
+
+
+class CategoryUpdateRequest(BaseModel):
+    code: str | None = Field(default=None, min_length=1, max_length=20)
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = None
+    is_active: bool | None = None
+
+
+class MasterProductCreateRequest(BaseModel):
+    sku_code: str = Field(min_length=1, max_length=50)
+    product_name: str = Field(min_length=1, max_length=255)
+    category_id: int
+    unit_cost: float = Field(ge=0.0)
+    selling_price: float = Field(ge=0.0)
+    current_stock: int = Field(default=0, ge=0)
+    lead_time_days: int = Field(default=7, ge=1, le=45)
+    min_order_qty: int = Field(default=1, ge=1)
+    ordering_cost: float = Field(default=25.0, ge=0.0)
+    holding_cost_rate: float = Field(default=0.20, ge=0.0, le=1.0)
+    order_multiple: int = Field(default=1, ge=1)
+
+
+class MasterProductUpdateRequest(BaseModel):
+    sku_code: str | None = Field(default=None, min_length=1, max_length=50)
+    product_name: str | None = Field(default=None, min_length=1, max_length=255)
+    category_id: int | None = None
+    unit_cost: float | None = Field(default=None, ge=0.0)
+    selling_price: float | None = Field(default=None, ge=0.0)
+    current_stock: int | None = Field(default=None, ge=0)
+    lead_time_days: int | None = Field(default=None, ge=1, le=45)
+    min_order_qty: int | None = Field(default=None, ge=1)
+    ordering_cost: float | None = Field(default=None, ge=0.0)
+    holding_cost_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    order_multiple: int | None = Field(default=None, ge=1)
+    is_active: bool | None = None
+
+
+class MasterProductStatusRequest(BaseModel):
+    is_active: bool
+
+
+class MasterProductResponse(BaseModel):
+    product: ProductItem
+    analytics_stale: bool = True

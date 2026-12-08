@@ -48,6 +48,8 @@ def _row_to_product_item(row: dict) -> ProductItem:
         sku_code=str(row["sku_code"]),
         product_name=str(row["product_name"]),
         category=str(row["category"]),
+        category_id=int(row["category_id"]) if row.get("category_id") is not None else None,
+        is_active=bool(row.get("is_active") if row.get("is_active") is not None else True),
         unit_cost=float(row["unit_cost"]),
         selling_price=float(row["selling_price"]),
         current_stock=int(row["current_stock"]),
@@ -103,6 +105,7 @@ def list_products(
     search: str | None = None,
     needs_reorder: bool | None = None,
     stockout_history: bool | None = None,
+    include_inactive: bool = False,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=200),
     sort_by: Literal[
@@ -140,6 +143,8 @@ def list_products(
         clauses.append("COALESCE(ia.recommended_order_qty, 0) = 0")
     if stockout_history is True:
         clauses.append("COALESCE(ia.censored_days_90d, 0) > 0")
+    if not include_inactive:
+        clauses.append("p.is_active = TRUE")
 
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
 
@@ -176,7 +181,7 @@ def list_products(
         text(
             f"""
             SELECT
-                p.product_id, p.sku_code, p.product_name, p.category,
+                p.product_id, p.sku_code, p.product_name, p.category, p.category_id, p.is_active,
                 p.unit_cost, p.selling_price, p.current_stock,
                 COALESCE(vo.on_order_qty, p.on_order_qty) AS on_order_qty,
                 p.lead_time_days, p.min_order_qty,
@@ -213,8 +218,10 @@ def list_products(
 
 @router.get("/categories", response_model=list[str])
 def list_categories(db: Session = Depends(get_db)) -> list[str]:
-    """Return sorted distinct product categories."""
-    rows = db.execute(text("SELECT DISTINCT category FROM products ORDER BY category ASC")).scalars().all()
+    """Return sorted distinct active product categories."""
+    rows = db.execute(
+        text("SELECT DISTINCT category FROM products WHERE is_active = TRUE ORDER BY category ASC")
+    ).scalars().all()
     return [str(c) for c in rows]
 
 
@@ -225,7 +232,7 @@ def get_product_forecast(product_id: int, db: Session = Depends(get_db)) -> Prod
         text(
             """
             SELECT
-                p.product_id, p.sku_code, p.product_name, p.category,
+                p.product_id, p.sku_code, p.product_name, p.category, p.category_id, p.is_active,
                 p.unit_cost, p.selling_price, p.current_stock,
                 COALESCE(vo.on_order_qty, p.on_order_qty) AS on_order_qty,
                 p.lead_time_days, p.min_order_qty,
