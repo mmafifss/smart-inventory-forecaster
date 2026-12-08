@@ -33,6 +33,13 @@ def _env_float(name: str, default: float) -> float:
     return float(os.getenv(name, str(default)))
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
 DATABASE_URL: str = os.getenv(
     "DATABASE_URL",
     "postgresql+psycopg2://sdife:sdife_password@db:5432/sdife",
@@ -61,3 +68,22 @@ _skip_raw = os.getenv("SEASONAL_SKIP_CAP_SKUS", "")
 SEASONAL_SKIP_CAP_SKUS: set[str] = {
     s.strip() for s in _skip_raw.split(",") if s.strip()
 }
+
+# [P2-CF-01] Phase 2 feature flags & constants
+ENABLE_CENSORED_CORRECTION: bool = _env_bool("ENABLE_CENSORED_CORRECTION", True)
+ENABLE_LT_VARIABILITY: bool = _env_bool("ENABLE_LT_VARIABILITY", True)
+ENABLE_PO_TABLE: bool = _env_bool("ENABLE_PO_TABLE", True)
+ORDER_POLICY: str = os.getenv("ORDER_POLICY", "EOQ").strip().upper()
+
+CENSOR_REF_WINDOW_DAYS: int = _env_int("CENSOR_REF_WINDOW_DAYS", 56)
+CENSOR_MIN_WEEKDAY_OBS: int = _env_int("CENSOR_MIN_WEEKDAY_OBS", 3)
+CENSOR_MIN_ANY_OBS: int = _env_int("CENSOR_MIN_ANY_OBS", 7)
+CENSOR_LONG_RUN_DAYS: int = _env_int("CENSOR_LONG_RUN_DAYS", 14)
+CENSOR_LOW_CONF_PCT: float = _env_float("CENSOR_LOW_CONF_PCT", 40.0)
+PROMO_UPLIFT_MIN_OBS: int = _env_int("PROMO_UPLIFT_MIN_OBS", 3)
+LT_MAX_OBS: int = _env_int("LT_MAX_OBS", 12)
+LT_SHRINK_K: int = _env_int("LT_SHRINK_K", 4)
+LT_CV_PRIOR: float = _env_float("LT_CV_PRIOR", 0.15)
+MAX_COVER_DAYS: int = _env_int("MAX_COVER_DAYS", 60)
+DEFAULT_ORDERING_COST: float = _env_float("DEFAULT_ORDERING_COST", 25.0)
+DEFAULT_HOLDING_RATE: float = _env_float("DEFAULT_HOLDING_RATE", 0.20)

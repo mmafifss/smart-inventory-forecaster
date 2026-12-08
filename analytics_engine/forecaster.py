@@ -191,8 +191,8 @@ def forecast_sku(
         lower=lower,
         upper=upper,
         model_used=final_model,
-        mape=round(mape, 2),
-        wape=round(wape, 2),
-        baseline_mape=round(baseline_mape, 2),
+        mape=round(min(9999.99, mape), 2),
+        wape=round(min(9999.99, wape), 2),
+        baseline_mape=round(min(9999.99, baseline_mape), 2),
         low_confidence=low_conf,
     )

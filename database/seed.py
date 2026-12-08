@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import math
 import sys
@@ -250,7 +251,7 @@ def run_self_check(products: list[dict], sales: list[dict], as_of_date: dt.date)
         sys.exit(1)
 
 
-def seed_database(if_empty: bool = False, reset: bool = False) -> None:
+def seed_database(if_empty: bool = False, reset: bool = False, phase2: bool = False) -> None:
     engine = create_engine(DATABASE_URL)
 
     with engine.begin() as conn:
@@ -264,56 +265,275 @@ def seed_database(if_empty: bool = False, reset: bool = False) -> None:
                     f"Database already has {existing_count} products. Use --reset to truncate and reseed."
                 )
                 return
-            conn.execute(
-                text(
-                    "TRUNCATE TABLE demand_forecasts, inventory_analytics, pipeline_runs, daily_sales, products RESTART IDENTITY CASCADE"
+            if phase2:
+                conn.execute(
+                    text(
+                        "TRUNCATE TABLE purchase_orders, inventory_snapshots, demand_forecasts, inventory_analytics, pipeline_runs, daily_sales, products RESTART IDENTITY CASCADE"
+                    )
                 )
-            )
+            else:
+                conn.execute(
+                    text(
+                        "TRUNCATE TABLE demand_forecasts, inventory_analytics, pipeline_runs, daily_sales, products RESTART IDENTITY CASCADE"
+                    )
+                )
 
     as_of_date = dt.date.today() - dt.timedelta(days=1)
     products, sales = generate_seed_data(as_of_date=as_of_date, seed=SEED)
-    run_self_check(products, sales, as_of_date)
+
+    if not phase2:
+        run_self_check(products, sales, as_of_date)
+        with engine.begin() as conn:
+            sku_to_id: dict[str, int] = {}
+            for p in products:
+                pid = conn.execute(
+                    text(
+                        """
+                        INSERT INTO products (
+                            sku_code, product_name, category, unit_cost, selling_price,
+                            current_stock, on_order_qty, lead_time_days, min_order_qty
+                        ) VALUES (
+                            :sku_code, :product_name, :category, :unit_cost, :selling_price,
+                            :current_stock, :on_order_qty, :lead_time_days, :min_order_qty
+                        )
+                        RETURNING product_id
+                        """
+                    ),
+                    {
+                        "sku_code": p["sku_code"],
+                        "product_name": p["product_name"],
+                        "category": p["category"],
+                        "unit_cost": p["unit_cost"],
+                        "selling_price": p["selling_price"],
+                        "current_stock": p["current_stock"],
+                        "on_order_qty": p["on_order_qty"],
+                        "lead_time_days": p["lead_time_days"],
+                        "min_order_qty": p["min_order_qty"],
+                    },
+                ).scalar_one()
+                sku_to_id[p["sku_code"]] = pid
+
+            sales_rows = [
+                {
+                    "product_id": sku_to_id[s["sku_code"]],
+                    "sale_date": s["sale_date"],
+                    "quantity_sold": s["quantity_sold"],
+                    "revenue": s["revenue"],
+                    "is_promo": s["is_promo"],
+                }
+                for s in sales
+            ]
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO daily_sales (product_id, sale_date, quantity_sold, revenue, is_promo)
+                    VALUES (:product_id, :sale_date, :quantity_sold, :revenue, :is_promo)
+                    """
+                ),
+                sales_rows,
+            )
+
+        print(f"Seeded {len(products)} products and {len(sales)} daily_sales rows (as_of_date={as_of_date}).")
+        return
+
+    # [P2-DB-02] Phase 2 stock-constrained simulation, snapshots, POs, and seed_truth.csv
+    rng = np.random.default_rng(SEED + 2)
+    start_date = as_of_date - dt.timedelta(days=HISTORY_DAYS - 1)
+    dates = [start_date + dt.timedelta(days=i) for i in range(HISTORY_DAYS)]
+
+    # Group true demand by sku_code
+    sales_by_sku: dict[str, list[dict]] = {}
+    for s in sales:
+        sales_by_sku.setdefault(s["sku_code"], []).append(s)
+
+    # Assign sigma_L classes (~10 SKUs each) and supplier bias (6 late suppliers)
+    lt_classes = ["low"] * 10 + ["med"] * 10 + ["high"] * 10
+    rng.shuffle(lt_classes)
+    late_indices = set(rng.choice(len(products), size=6, replace=False).tolist())
+
+    # 12 SKUs with stockout episodes in last 90 days (2 with >14d run); 18 SKUs with none
+    stockout_sku_indices = set(rng.choice(len(products), size=12, replace=False).tolist())
+    long_stockout_indices = set(sorted(stockout_sku_indices)[:2])
+
+    # Open POs for 5 SKUs
+    open_po_indices = set(rng.choice(len(products), size=5, replace=False).tolist())
+    multiples_pool = [1, 6, 12, 24, 50]
+
+    snapshots_rows: list[dict] = []
+    po_rows: list[dict] = []
+    truth_rows: list[dict] = []
+    final_sales_rows: list[dict] = []
 
     with engine.begin() as conn:
         sku_to_id: dict[str, int] = {}
-        for p in products:
+        for idx, p in enumerate(products):
+            sku = p["sku_code"]
+            sku_sales = sales_by_sku[sku]
+            true_demands = [int(s["quantity_sold"]) for s in sku_sales]
+            mu_est = max(1.0, float(np.mean(true_demands)))
+            l0 = int(p["lead_time_days"])
+            sigma_mult = {"low": 0.10, "med": 0.25, "high": 0.50}[lt_classes[idx]]
+            sigma_l = max(0.5, sigma_mult * l0)
+            bias = float(rng.uniform(1.2, 1.4)) if idx in late_indices else 1.0
+
+            ordering_cost = round(float(rng.uniform(10.0, 80.0)), 2)
+            holding_rate = round(float(rng.uniform(0.15, 0.30)), 4)
+            order_multiple = int(multiples_pool[idx % len(multiples_pool)])
+            moq = max(int(p["min_order_qty"]), order_multiple)
+            if moq % order_multiple != 0:
+                moq = int(math.ceil(moq / order_multiple) * order_multiple)
+
+            # Build stockout episode day sets in the last 90 days [HISTORY_DAYS-90 .. HISTORY_DAYS-1]
+            forced_zero_days: set[int] = set()
+            win_start = HISTORY_DAYS - 90
+            if idx in stockout_sku_indices:
+                if idx in long_stockout_indices:
+                    # 1 long run (16 days) + 1 short run (4 days)
+                    for d in range(win_start + 15, win_start + 31):
+                        forced_zero_days.add(d)
+                    for d in range(win_start + 55, win_start + 59):
+                        forced_zero_days.add(d)
+                else:
+                    # 2-3 episodes of 3-8 days
+                    ep_starts = [win_start + 10, win_start + 40, win_start + 68]
+                    n_eps = int(rng.integers(2, 4))
+                    for ep_s in ep_starts[:n_eps]:
+                        ep_len = int(rng.integers(3, 8))
+                        for d in range(ep_s, min(HISTORY_DAYS - 2, ep_s + ep_len)):
+                            forced_zero_days.add(d)
+
+            # Simulate day-by-day inventory & POs
+            stock = int(round(mu_est * (l0 + 15)))
+            open_deliveries: dict[int, int] = {}
+            sku_pos: list[dict] = []
+            # Schedule >= 8 received POs evenly over first 270 days + normal replenishments
+            po_order_days = set(range(5, 265, 28))  # 10 scheduled POs in first 270 days
+
+            for day_i, d in enumerate(dates):
+                if day_i in open_deliveries:
+                    stock += open_deliveries.pop(day_i)
+
+                # Place received POs on schedule (skipping if inside/right before forced stockout)
+                if day_i in po_order_days and day_i < HISTORY_DAYS - l0 - 5:
+                    lt_actual = max(1, int(round(rng.normal(l0 * bias, sigma_l))))
+                    recv_i = min(HISTORY_DAYS - 2, day_i + lt_actual)
+                    qty_ord = max(moq, int(math.ceil((mu_est * 28) / order_multiple) * order_multiple))
+                    open_deliveries[recv_i] = open_deliveries.get(recv_i, 0) + qty_ord
+                    sku_pos.append(
+                        {
+                            "order_date": d,
+                            "expected_date": d + dt.timedelta(days=l0),
+                            "received_date": dates[recv_i],
+                            "quantity_ordered": qty_ord,
+                            "quantity_received": qty_ord,
+                            "unit_cost": p["unit_cost"],
+                            "status": "RECEIVED",
+                        }
+                    )
+
+                if day_i in forced_zero_days:
+                    stock = 0
+                elif idx not in stockout_sku_indices and day_i >= win_start and stock <= max(2, true_demands[day_i]):
+                    # Keep non-stockout SKUs strictly > 0 in last 90 days
+                    stock += int(round(mu_est * 14))
+
+                td = true_demands[day_i]
+                sold = min(td, stock)
+                end_stk = stock - sold
+                stock = end_stk
+
+                # Last-day adjustment so final snapshot == products.current_stock & status mix preserved
+                if day_i == HISTORY_DAYS - 1:
+                    end_stk = int(p["current_stock"])
+
+                is_promo = bool(sku_sales[day_i]["is_promo"])
+                rev = round(sold * float(p["selling_price"]) * (0.9 if is_promo else 1.0), 2)
+
+                sku_sales[day_i]["_sim_qty"] = sold
+                sku_sales[day_i]["_sim_rev"] = rev
+                sku_sales[day_i]["_end_stock"] = end_stk
+
+            # Open POs for ~5 SKUs
+            on_order_total = 0
+            if idx in open_po_indices:
+                n_open = int(rng.integers(1, 3))
+                for k in range(n_open):
+                    qty_open = max(moq, int(math.ceil((mu_est * 10) / order_multiple) * order_multiple))
+                    ord_date = as_of_date - dt.timedelta(days=int(rng.integers(1, 5)))
+                    exp_date = ord_date + dt.timedelta(days=l0)
+                    on_order_total += qty_open
+                    sku_pos.append(
+                        {
+                            "order_date": ord_date,
+                            "expected_date": exp_date,
+                            "received_date": None,
+                            "quantity_ordered": qty_open,
+                            "quantity_received": 0,
+                            "unit_cost": p["unit_cost"],
+                            "status": "OPEN",
+                        }
+                    )
+
             pid = conn.execute(
                 text(
                     """
                     INSERT INTO products (
                         sku_code, product_name, category, unit_cost, selling_price,
-                        current_stock, on_order_qty, lead_time_days, min_order_qty
+                        current_stock, on_order_qty, lead_time_days, min_order_qty,
+                        ordering_cost, holding_cost_rate, order_multiple
                     ) VALUES (
                         :sku_code, :product_name, :category, :unit_cost, :selling_price,
-                        :current_stock, :on_order_qty, :lead_time_days, :min_order_qty
+                        :current_stock, :on_order_qty, :lead_time_days, :min_order_qty,
+                        :ordering_cost, :holding_cost_rate, :order_multiple
                     )
                     RETURNING product_id
                     """
                 ),
                 {
-                    "sku_code": p["sku_code"],
+                    "sku_code": sku,
                     "product_name": p["product_name"],
                     "category": p["category"],
                     "unit_cost": p["unit_cost"],
                     "selling_price": p["selling_price"],
-                    "current_stock": p["current_stock"],
-                    "on_order_qty": p["on_order_qty"],
-                    "lead_time_days": p["lead_time_days"],
-                    "min_order_qty": p["min_order_qty"],
+                    "current_stock": int(p["current_stock"]),
+                    "on_order_qty": on_order_total,
+                    "lead_time_days": l0,
+                    "min_order_qty": moq,
+                    "ordering_cost": ordering_cost,
+                    "holding_cost_rate": holding_rate,
+                    "order_multiple": order_multiple,
                 },
             ).scalar_one()
-            sku_to_id[p["sku_code"]] = pid
+            sku_to_id[sku] = pid
 
-        sales_rows = [
-            {
-                "product_id": sku_to_id[s["sku_code"]],
-                "sale_date": s["sale_date"],
-                "quantity_sold": s["quantity_sold"],
-                "revenue": s["revenue"],
-                "is_promo": s["is_promo"],
-            }
-            for s in sales
-        ]
+            for day_i, s in enumerate(sku_sales):
+                final_sales_rows.append(
+                    {
+                        "product_id": pid,
+                        "sale_date": s["sale_date"],
+                        "quantity_sold": s["_sim_qty"],
+                        "revenue": s["_sim_rev"],
+                        "is_promo": s["is_promo"],
+                    }
+                )
+                snapshots_rows.append(
+                    {
+                        "product_id": pid,
+                        "snapshot_date": s["sale_date"],
+                        "end_stock": s["_end_stock"],
+                    }
+                )
+                truth_rows.append(
+                    {
+                        "product_id": pid,
+                        "date": s["sale_date"].isoformat(),
+                        "true_demand": s["quantity_sold"],
+                    }
+                )
+
+            for po in sku_pos:
+                po_rows.append({"product_id": pid, **po})
+
         conn.execute(
             text(
                 """
@@ -321,18 +541,53 @@ def seed_database(if_empty: bool = False, reset: bool = False) -> None:
                 VALUES (:product_id, :sale_date, :quantity_sold, :revenue, :is_promo)
                 """
             ),
-            sales_rows,
+            final_sales_rows,
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO inventory_snapshots (product_id, snapshot_date, end_stock)
+                VALUES (:product_id, :snapshot_date, :end_stock)
+                """
+            ),
+            snapshots_rows,
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO purchase_orders (
+                    product_id, order_date, expected_date, received_date,
+                    quantity_ordered, quantity_received, unit_cost, status
+                ) VALUES (
+                    :product_id, :order_date, :expected_date, :received_date,
+                    :quantity_ordered, :quantity_received, :unit_cost, :status
+                )
+                """
+            ),
+            po_rows,
         )
 
-    print(f"Seeded {len(products)} products and {len(sales)} daily_sales rows (as_of_date={as_of_date}).")
+    truth_path = Path(__file__).resolve().parent / "seed_truth.csv"
+    with truth_path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=["product_id", "date", "true_demand"])
+        writer.writeheader()
+        writer.writerows(truth_rows)
+
+    recv_cnt = sum(1 for po in po_rows if po["status"] == "RECEIVED")
+    open_cnt = sum(1 for po in po_rows if po["status"] == "OPEN")
+    print(
+        f"Phase 2 seeded {len(products)} products, {len(final_sales_rows)} daily_sales, "
+        f"{len(snapshots_rows)} snapshots, {recv_cnt} RECEIVED POs, {open_cnt} OPEN POs."
+    )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Seed SDIFE PostgreSQL database.")
     parser.add_argument("--if-empty", action="store_true", help="Seed only if products table is empty.")
     parser.add_argument("--reset", action="store_true", help="Truncate all tables and reseed.")
+    parser.add_argument("--phase2", action="store_true", help="Seed Phase 2 snapshots, POs, and stock-constrained sales.")
     args = parser.parse_args()
-    seed_database(if_empty=args.if_empty, reset=args.reset)
+    seed_database(if_empty=args.if_empty, reset=args.reset, phase2=args.phase2)
 
 
 if __name__ == "__main__":

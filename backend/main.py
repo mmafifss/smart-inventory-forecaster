@@ -7,7 +7,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.routers import dashboard, pipeline, products
+from backend.routers import dashboard, pipeline, products, purchase_orders
 from backend.schemas import HealthResponse
 
 app = FastAPI(
@@ -36,3 +36,4 @@ def health() -> HealthResponse:
 app.include_router(dashboard.router)
 app.include_router(products.router)
 app.include_router(pipeline.router)
+app.include_router(purchase_orders.router)

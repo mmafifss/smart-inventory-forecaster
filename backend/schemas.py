@@ -164,3 +164,43 @@ class PipelineAccuracyItem(BaseModel):
     model_wape: float | None = None
     baseline_mape: float | None = None
     low_confidence: bool = False
+
+
+class PurchaseOrderItemIn(BaseModel):
+    product_id: int
+    quantity: int = Field(gt=0)
+
+
+class PurchaseOrderCreateRequest(BaseModel):
+    items: list[PurchaseOrderItemIn] = Field(min_length=1)
+
+
+class PurchaseOrderOut(BaseModel):
+    po_id: int
+    product_id: int
+    sku_code: str | None = None
+    product_name: str | None = None
+    order_date: dt.date
+    expected_date: dt.date
+    received_date: dt.date | None = None
+    quantity_ordered: int
+    quantity_received: int
+    unit_cost: float
+    status: str
+    actual_lead_time_days: int | None = None
+
+
+class PurchaseOrderListResponse(BaseModel):
+    items: list[PurchaseOrderOut]
+    total: int
+    page: int
+    page_size: int
+
+
+class PurchaseOrderReceiveRequest(BaseModel):
+    quantity_received: int = Field(ge=0)
+    received_date: dt.date | None = None
+
+
+class PurchaseOrderReceiveResponse(PurchaseOrderOut):
+    analytics_stale: bool = True
