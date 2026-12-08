@@ -561,7 +561,8 @@ def plan_purchase_requisition(
             FROM products p
             INNER JOIN inventory_analytics ia ON ia.product_id = p.product_id
             LEFT JOIN v_on_order vo ON vo.product_id = p.product_id
-            WHERE COALESCE(ia.recommended_order_qty, 0) > 0
+            WHERE p.is_active = TRUE
+              AND COALESCE(ia.recommended_order_qty, 0) > 0
             """
         )
     ).mappings().all()

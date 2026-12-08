@@ -11,6 +11,7 @@ from backend.audit import record_audit
 from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.routers.products import _row_to_product_item
+from backend.routers.warehouses import upsert_default_warehouse_stock
 from backend.schemas import (
     CategoryCreateRequest,
     CategoryOut,
@@ -297,6 +298,25 @@ def create_master_product(
                 },
             ).scalar_one()
         )
+        upsert_default_warehouse_stock(db, pid, payload.current_stock)
+        if payload.supplier_id is not None:
+            db.execute(
+                text(
+                    """
+                    INSERT INTO supplier_products (
+                        product_id, supplier_id, unit_cost, lead_time_days, min_order_qty, is_primary
+                    ) VALUES (:pid, :sid, :uc, :lt, :moq, TRUE)
+                    ON CONFLICT (product_id, supplier_id) DO NOTHING
+                    """
+                ),
+                {
+                    "pid": pid,
+                    "sid": payload.supplier_id,
+                    "uc": payload.unit_cost,
+                    "lt": payload.lead_time_days,
+                    "moq": payload.min_order_qty,
+                },
+            )
         record_audit(db, actor, "PRODUCT_CREATE", "PRODUCT", pid, {"sku_code": sku})
         db.commit()
     except IntegrityError:
@@ -372,6 +392,26 @@ def update_master_product(
                 "pid": product_id,
             },
         )
+        if payload.current_stock is not None:
+            upsert_default_warehouse_stock(db, product_id, payload.current_stock)
+        if payload.supplier_id is not None:
+            db.execute(
+                text(
+                    """
+                    INSERT INTO supplier_products (
+                        product_id, supplier_id, unit_cost, lead_time_days, min_order_qty, is_primary
+                    ) VALUES (:pid, :sid, :uc, :lt, :moq, TRUE)
+                    ON CONFLICT (product_id, supplier_id) DO NOTHING
+                    """
+                ),
+                {
+                    "pid": product_id,
+                    "sid": payload.supplier_id,
+                    "uc": payload.unit_cost if payload.unit_cost is not None else float(existing["unit_cost"]),
+                    "lt": payload.lead_time_days if payload.lead_time_days is not None else int(existing["lead_time_days"]),
+                    "moq": payload.min_order_qty if payload.min_order_qty is not None else int(existing["min_order_qty"]),
+                },
+            )
         record_audit(db, actor, "PRODUCT_UPDATE", "PRODUCT", product_id, {"sku_code": payload.sku_code or existing["sku_code"]})
         db.commit()
     except IntegrityError:

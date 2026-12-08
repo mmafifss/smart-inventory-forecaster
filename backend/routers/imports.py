@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from backend.audit import record_audit
 from backend.auth import Actor, require_role
 from backend.database import get_db
+from backend.routers.warehouses import upsert_default_warehouse_stock
 from backend.schemas import ImportErrorItem, ImportSummaryResponse
 
 router = APIRouter(prefix="/api/imports", tags=["imports"])
@@ -213,7 +214,7 @@ async def import_products_csv(
         }
 
         for r in parsed_rows:
-            db.execute(
+            res_row = db.execute(
                 text(
                     """
                     INSERT INTO products (
@@ -241,10 +242,12 @@ async def import_products_csv(
                         holding_cost_rate = EXCLUDED.holding_cost_rate,
                         order_multiple    = EXCLUDED.order_multiple,
                         is_active         = TRUE
+                    RETURNING product_id, current_stock
                     """
                 ),
                 {**r, "category_id": cat_map[r["category"]]},
-            )
+            ).mappings().one()
+            upsert_default_warehouse_stock(db, int(res_row["product_id"]), int(res_row["current_stock"]))
 
         if dry_run:
             db.rollback()

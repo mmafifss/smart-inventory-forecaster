@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from analytics_engine.settings_loader import load_runtime_settings
 from backend.auth import Actor, require_role
 from backend.database import get_db
+from backend.routers.batches import get_batches_summary
 from backend.routers.suppliers import get_supplier_scorecard
 from backend.schemas import (
     ExecutiveKpisOut,
@@ -58,15 +59,16 @@ def _build_executive_report(db: Session) -> ExecutiveReportResponse:
     po_agg = db.execute(
         text(
             """
-            SELECT COUNT(*) AS open_cnt,
-                   COALESCE(SUM(quantity_ordered * unit_cost), 0) AS open_val
+            SELECT COUNT(*) FILTER (WHERE status = 'OPEN') AS open_cnt,
+                   COALESCE(SUM(quantity_ordered * unit_cost) FILTER (WHERE status = 'OPEN'), 0) AS open_val,
+                   COUNT(*) FILTER (WHERE status = 'PENDING_APPROVAL') AS pending_cnt
             FROM purchase_orders
-            WHERE status = 'OPEN'
             """
         )
     ).mappings().one()
 
     unread_alerts = int(db.execute(text("SELECT COUNT(*) FROM alerts WHERE is_read = FALSE")).scalar_one())
+    batch_sum = get_batches_summary(db=db)
     scorecard = get_supplier_scorecard(db=db)
     otif_vals = [sc.otif_rate_pct for sc in scorecard if sc.otif_rate_pct is not None]
     avg_otif = round(sum(otif_vals) / len(otif_vals), 2) if otif_vals else None
@@ -138,6 +140,9 @@ def _build_executive_report(db: Session) -> ExecutiveReportResponse:
             open_po_value=round(float(po_agg["open_val"] or 0.0), 2),
             unread_alerts_count=unread_alerts,
             avg_otif_pct=avg_otif,
+            pending_approval_po_count=int(po_agg["pending_cnt"] or 0),
+            expiring_soon_batches=batch_sum.expiring_soon_batches + batch_sum.expired_batches,
+            capital_at_expiry_risk=batch_sum.capital_at_expiry_risk,
         ),
         top_critical_skus=[_to_sku(dict(r)) for r in crit_rows],
         top_overstock_skus=[_to_sku(dict(r)) for r in over_rows],
@@ -175,8 +180,11 @@ def export_executive_report(
         w.writerow(["KPI", "Potential Lost Sales Value", rpt.kpis.potential_lost_sales_value])
         w.writerow(["KPI", "Overstock Capital Tied", rpt.kpis.overstock_capital_tied])
         w.writerow(["KPI", "Open POs", rpt.kpis.open_po_count])
+        w.writerow(["KPI", "Pending Approval POs", rpt.kpis.pending_approval_po_count])
         w.writerow(["KPI", "Open PO Value", rpt.kpis.open_po_value])
         w.writerow(["KPI", "Unread Alerts", rpt.kpis.unread_alerts_count])
+        w.writerow(["KPI", "Expiring/Expired Batches", rpt.kpis.expiring_soon_batches])
+        w.writerow(["KPI", "Capital at Expiry Risk", rpt.kpis.capital_at_expiry_risk])
         w.writerow(["KPI", "Avg Supplier OTIF %", rpt.kpis.avg_otif_pct if rpt.kpis.avg_otif_pct is not None else ""])
         w.writerow([])
         w.writerow(["CRITICAL_RESTOCK", "SKU", "Product Name", "Category", "Stock", "On Order", "Days Left", "Recommended Qty", "Status"])

@@ -150,6 +150,7 @@ def get_pipeline_accuracy(
                 COALESCE(ia.low_confidence, FALSE) AS low_confidence
             FROM products p
             LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
+            WHERE p.is_active = TRUE
             ORDER BY ia.model_mape ASC NULLS LAST, p.sku_code ASC
             """
         )

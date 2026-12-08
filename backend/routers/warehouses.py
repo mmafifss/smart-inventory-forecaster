@@ -36,6 +36,38 @@ def sync_product_stock(db: Session, product_id: int) -> int:
     return total
 
 
+def upsert_default_warehouse_stock(db: Session, product_id: int, target_total_stock: int) -> None:
+    """Adjust the default warehouse's stock so SUM(warehouse_stock) matches target_total_stock."""
+    default_wid = db.execute(
+        text(
+            "SELECT warehouse_id FROM warehouses WHERE is_active = TRUE ORDER BY is_default DESC, warehouse_id ASC LIMIT 1"
+        )
+    ).scalar_one_or_none()
+    if default_wid is None:
+        return
+    other_qty = int(
+        db.execute(
+            text(
+                "SELECT COALESCE(SUM(quantity), 0) FROM warehouse_stock WHERE product_id = :pid AND warehouse_id <> :wid"
+            ),
+            {"pid": product_id, "wid": int(default_wid)},
+        ).scalar_one()
+    )
+    default_qty = max(0, int(target_total_stock) - other_qty)
+    db.execute(
+        text(
+            """
+            INSERT INTO warehouse_stock (warehouse_id, product_id, quantity, local_min_stock)
+            VALUES (:wid, :pid, :qty, 0)
+            ON CONFLICT (warehouse_id, product_id) DO UPDATE SET
+                quantity = EXCLUDED.quantity,
+                updated_at = CURRENT_TIMESTAMP
+            """
+        ),
+        {"wid": int(default_wid), "pid": product_id, "qty": default_qty},
+    )
+
+
 def _fetch_warehouse(db: Session, warehouse_id: int) -> WarehouseOut:
     row = db.execute(
         text(

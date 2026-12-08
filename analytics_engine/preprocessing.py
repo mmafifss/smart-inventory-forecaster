@@ -78,7 +78,7 @@ def preprocess_sku(
     daily.index = pd.to_datetime(daily.index)
     reindexed = daily.reindex(full_idx)
     reindexed["quantity_sold"] = reindexed["quantity_sold"].fillna(0).astype(float)
-    reindexed["is_promo"] = reindexed["is_promo"].fillna(False).astype(bool)
+    reindexed["is_promo"] = reindexed["is_promo"].map(lambda v: bool(v) if pd.notna(v) else False).astype(bool)
 
     qty_raw = reindexed["quantity_sold"].to_numpy(dtype=float)
     qty_capped = cap_iqr_series(

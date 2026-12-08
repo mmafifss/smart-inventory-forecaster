@@ -619,6 +619,9 @@ class ExecutiveKpisOut(BaseModel):
     open_po_value: float
     unread_alerts_count: int
     avg_otif_pct: float | None = None
+    pending_approval_po_count: int = 0
+    expiring_soon_batches: int = 0
+    capital_at_expiry_risk: float = 0.0
 
 
 class ExecutiveSkuItem(BaseModel):
