@@ -38,6 +38,12 @@ class DashboardSummary(BaseModel):
     forecast_accuracy_pct: float | None = None
     abc_xyz_matrix: list[AbcXyzCell]
     last_pipeline_run: LastPipelineRun | None = None
+    historical_lost_sales_value_90d: float = 0.0
+    skus_with_stockout_90d: int = 0
+    projected_annual_savings: float = 0.0
+    avg_lead_time_cv: float | None = None
+    open_po_count: int = 0
+    open_po_value: float = 0.0
 
 
 class ProductItem(BaseModel):
@@ -70,6 +76,24 @@ class ProductItem(BaseModel):
     baseline_mape: float | None = None
     low_confidence: bool = False
     as_of_date: dt.date | None = None
+    order_multiple: int = 1
+    ordering_cost: float = 25.0
+    holding_cost_rate: float = 0.20
+    lead_time_mean: float | None = None
+    lead_time_std: float | None = None
+    lead_time_obs: int | None = None
+    ss_method: str | None = None
+    eoq: int | None = None
+    order_policy: str | None = None
+    order_cycle_days: float | None = None
+    annual_cost_policy: float | None = None
+    annual_cost_baseline: float | None = None
+    censored_days_90d: int | None = None
+    censored_pct_90d: float | None = None
+    lost_units_90d: float | None = None
+    lost_revenue_90d: float | None = None
+    demand_corrected: bool = False
+    long_stockout: bool = False
 
 
 class ProductsResponse(BaseModel):
@@ -108,6 +132,8 @@ class SimulateRequest(BaseModel):
     lead_time_days: int = Field(ge=1, le=45)
     service_level_z: float = Field(ge=0.0, le=3.5)
     current_stock_override: int | None = Field(default=None, ge=0)
+    lead_time_std_days: float | None = Field(default=None, ge=0.0, le=15.0)
+    order_policy: Literal["COVERAGE", "EOQ"] | None = None
 
 
 class SimulationMetrics(BaseModel):
@@ -117,6 +143,9 @@ class SimulationMetrics(BaseModel):
     risk_status: str
     days_until_stockout: int | None
     demand_lead_time: float
+    eoq: int = 0
+    order_cycle_days: float | None = None
+    annual_cost_policy: float = 0.0
 
 
 class SimulationDelta(BaseModel):
@@ -126,6 +155,9 @@ class SimulationDelta(BaseModel):
     risk_status: str
     days_until_stockout: int | None
     demand_lead_time: float
+    eoq: int = 0
+    order_cycle_days: float | None = None
+    annual_cost_policy: float = 0.0
 
 
 class SimulateResponse(BaseModel):

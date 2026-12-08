@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from analytics_engine import config as ae_config
 from analytics_engine.censoring import correct_censored
 from analytics_engine.inventory_math import compute_all
 from analytics_engine.preprocessing import preprocess_sku
@@ -72,6 +73,24 @@ def _row_to_product_item(row: dict) -> ProductItem:
         baseline_mape=float(row["baseline_mape"]) if row.get("baseline_mape") is not None else None,
         low_confidence=bool(row.get("low_confidence") or False),
         as_of_date=row.get("as_of_date"),
+        order_multiple=int(row.get("order_multiple") or 1),
+        ordering_cost=float(row.get("ordering_cost") if row.get("ordering_cost") is not None else 25.0),
+        holding_cost_rate=float(row.get("holding_cost_rate") if row.get("holding_cost_rate") is not None else 0.20),
+        lead_time_mean=float(row["lead_time_mean"]) if row.get("lead_time_mean") is not None else None,
+        lead_time_std=float(row["lead_time_std"]) if row.get("lead_time_std") is not None else None,
+        lead_time_obs=int(row["lead_time_obs"]) if row.get("lead_time_obs") is not None else None,
+        ss_method=row.get("ss_method"),
+        eoq=int(row["eoq"]) if row.get("eoq") is not None else None,
+        order_policy=row.get("order_policy"),
+        order_cycle_days=float(row["order_cycle_days"]) if row.get("order_cycle_days") is not None else None,
+        annual_cost_policy=float(row["annual_cost_policy"]) if row.get("annual_cost_policy") is not None else None,
+        annual_cost_baseline=float(row["annual_cost_baseline"]) if row.get("annual_cost_baseline") is not None else None,
+        censored_days_90d=int(row["censored_days_90d"]) if row.get("censored_days_90d") is not None else None,
+        censored_pct_90d=float(row["censored_pct_90d"]) if row.get("censored_pct_90d") is not None else None,
+        lost_units_90d=float(row["lost_units_90d"]) if row.get("lost_units_90d") is not None else None,
+        lost_revenue_90d=float(row["lost_revenue_90d"]) if row.get("lost_revenue_90d") is not None else None,
+        demand_corrected=bool(row.get("demand_corrected") or False),
+        long_stockout=bool(row.get("long_stockout") or False),
     )
 
 
@@ -83,6 +102,7 @@ def list_products(
     xyz_class: str | None = None,
     search: str | None = None,
     needs_reorder: bool | None = None,
+    stockout_history: bool | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=200),
     sort_by: Literal[
@@ -118,6 +138,8 @@ def list_products(
         clauses.append("COALESCE(ia.recommended_order_qty, 0) > 0")
     elif needs_reorder is False:
         clauses.append("COALESCE(ia.recommended_order_qty, 0) = 0")
+    if stockout_history is True:
+        clauses.append("COALESCE(ia.censored_days_90d, 0) > 0")
 
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
 
@@ -155,16 +177,24 @@ def list_products(
             f"""
             SELECT
                 p.product_id, p.sku_code, p.product_name, p.category,
-                p.unit_cost, p.selling_price, p.current_stock, p.on_order_qty,
+                p.unit_cost, p.selling_price, p.current_stock,
+                COALESCE(vo.on_order_qty, p.on_order_qty) AS on_order_qty,
                 p.lead_time_days, p.min_order_qty,
+                p.order_multiple, p.ordering_cost, p.holding_cost_rate,
                 ia.abc_class, ia.xyz_class, ia.total_revenue_90d, ia.cv_score,
                 ia.avg_daily_demand, ia.demand_std_dev, ia.demand_lead_time,
                 ia.demand_60d, ia.safety_stock, ia.reorder_point,
                 ia.recommended_order_qty, ia.days_until_stockout, ia.risk_status,
                 ia.model_used, ia.model_mape, ia.model_wape, ia.baseline_mape,
-                ia.low_confidence, ia.as_of_date
+                ia.low_confidence, ia.as_of_date,
+                ia.lead_time_mean, ia.lead_time_std, ia.lead_time_obs, ia.ss_method,
+                ia.eoq, ia.order_policy, ia.order_cycle_days,
+                ia.annual_cost_policy, ia.annual_cost_baseline,
+                ia.censored_days_90d, ia.censored_pct_90d, ia.lost_units_90d,
+                ia.lost_revenue_90d, ia.demand_corrected, ia.long_stockout
             FROM products p
             LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
+            LEFT JOIN v_on_order vo ON vo.product_id = p.product_id
             {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
@@ -196,16 +226,24 @@ def get_product_forecast(product_id: int, db: Session = Depends(get_db)) -> Prod
             """
             SELECT
                 p.product_id, p.sku_code, p.product_name, p.category,
-                p.unit_cost, p.selling_price, p.current_stock, p.on_order_qty,
+                p.unit_cost, p.selling_price, p.current_stock,
+                COALESCE(vo.on_order_qty, p.on_order_qty) AS on_order_qty,
                 p.lead_time_days, p.min_order_qty,
+                p.order_multiple, p.ordering_cost, p.holding_cost_rate,
                 ia.abc_class, ia.xyz_class, ia.total_revenue_90d, ia.cv_score,
                 ia.avg_daily_demand, ia.demand_std_dev, ia.demand_lead_time,
                 ia.demand_60d, ia.safety_stock, ia.reorder_point,
                 ia.recommended_order_qty, ia.days_until_stockout, ia.risk_status,
                 ia.model_used, ia.model_mape, ia.model_wape, ia.baseline_mape,
-                ia.low_confidence, ia.as_of_date
+                ia.low_confidence, ia.as_of_date,
+                ia.lead_time_mean, ia.lead_time_std, ia.lead_time_obs, ia.ss_method,
+                ia.eoq, ia.order_policy, ia.order_cycle_days,
+                ia.annual_cost_policy, ia.annual_cost_baseline,
+                ia.censored_days_90d, ia.censored_pct_90d, ia.lost_units_90d,
+                ia.lost_revenue_90d, ia.demand_corrected, ia.long_stockout
             FROM products p
             LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
+            LEFT JOIN v_on_order vo ON vo.product_id = p.product_id
             WHERE p.product_id = :pid
             """
         ),
@@ -292,11 +330,15 @@ def simulate_product_inventory(
         text(
             """
             SELECT
-                p.product_id, p.current_stock, p.on_order_qty,
+                p.product_id, p.current_stock,
+                COALESCE(vo.on_order_qty, p.on_order_qty) AS on_order_qty,
                 p.lead_time_days, p.min_order_qty,
-                ia.abc_class, ia.demand_std_dev
+                p.unit_cost, p.order_multiple, p.ordering_cost, p.holding_cost_rate,
+                ia.abc_class, ia.demand_std_dev,
+                ia.lead_time_mean, ia.lead_time_std, ia.order_policy
             FROM products p
             INNER JOIN inventory_analytics ia ON ia.product_id = p.product_id
+            LEFT JOIN v_on_order vo ON vo.product_id = p.product_id
             WHERE p.product_id = :pid
             """
         ),
@@ -324,13 +366,29 @@ def simulate_product_inventory(
     forecast = [float(v) for v in fc_vals]
     sigma_daily = float(row["demand_std_dev"] or 0.0)
     abc_class = str(row["abc_class"] or "C")
-    prod_dict = dict(row)
+    prod_dict = {
+        **dict(row),
+        "unit_cost": float(row["unit_cost"]),
+        "ordering_cost": float(row["ordering_cost"]),
+        "holding_cost_rate": float(row["holding_cost_rate"]),
+        "order_multiple": int(row["order_multiple"]),
+    }
+
+    base_l_eff = float(row["lead_time_mean"]) if row["lead_time_mean"] is not None else float(row["lead_time_days"])
+    base_sigma_l = float(row["lead_time_std"]) if row["lead_time_std"] is not None else 0.0
+    base_policy = str(row["order_policy"] or ae_config.ORDER_POLICY)
+
+    sim_sigma_l = payload.lead_time_std_days if payload.lead_time_std_days is not None else base_sigma_l
+    sim_policy = payload.order_policy if payload.order_policy is not None else base_policy
 
     base_res = compute_all(
         prod_dict,
         forecast,
         sigma_daily=sigma_daily,
         abc_class=abc_class,
+        lead_time_eff=base_l_eff,
+        sigma_l=base_sigma_l,
+        order_policy=base_policy,
     )
     sim_res = compute_all(
         prod_dict,
@@ -340,6 +398,8 @@ def simulate_product_inventory(
         lead_time=payload.lead_time_days,
         z=payload.service_level_z,
         stock_override=payload.current_stock_override,
+        sigma_l=sim_sigma_l,
+        order_policy=sim_policy,
     )
 
     baseline = SimulationMetrics(
@@ -349,6 +409,9 @@ def simulate_product_inventory(
         risk_status=base_res.risk_status,
         days_until_stockout=base_res.days_until_stockout,
         demand_lead_time=base_res.demand_lead_time,
+        eoq=base_res.eoq,
+        order_cycle_days=base_res.order_cycle_days,
+        annual_cost_policy=base_res.annual_cost_policy,
     )
     simulated = SimulationMetrics(
         safety_stock=sim_res.safety_stock,
@@ -357,12 +420,20 @@ def simulate_product_inventory(
         risk_status=sim_res.risk_status,
         days_until_stockout=sim_res.days_until_stockout,
         demand_lead_time=sim_res.demand_lead_time,
+        eoq=sim_res.eoq,
+        order_cycle_days=sim_res.order_cycle_days,
+        annual_cost_policy=sim_res.annual_cost_policy,
     )
 
     if base_res.days_until_stockout is not None and sim_res.days_until_stockout is not None:
         stockout_delta: int | None = sim_res.days_until_stockout - base_res.days_until_stockout
     else:
         stockout_delta = None
+
+    if base_res.order_cycle_days is not None and sim_res.order_cycle_days is not None:
+        cycle_delta: float | None = round(sim_res.order_cycle_days - base_res.order_cycle_days, 1)
+    else:
+        cycle_delta = None
 
     risk_delta = (
         f"{base_res.risk_status} -> {sim_res.risk_status}"
@@ -377,6 +448,9 @@ def simulate_product_inventory(
         risk_status=risk_delta,
         days_until_stockout=stockout_delta,
         demand_lead_time=round(sim_res.demand_lead_time - base_res.demand_lead_time, 2),
+        eoq=sim_res.eoq - base_res.eoq,
+        order_cycle_days=cycle_delta,
+        annual_cost_policy=round(sim_res.annual_cost_policy - base_res.annual_cost_policy, 2),
     )
 
     return SimulateResponse(baseline=baseline, simulated=simulated, delta=delta)

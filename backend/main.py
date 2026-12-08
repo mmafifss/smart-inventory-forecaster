@@ -7,6 +7,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from analytics_engine import config as ae_config
 from backend.routers import dashboard, pipeline, products, purchase_orders
 from backend.schemas import HealthResponse
 
@@ -31,6 +32,16 @@ app.add_middleware(
 @app.get("/health", response_model=HealthResponse, tags=["health"])
 def health() -> HealthResponse:
     return HealthResponse(status="ok")
+
+
+@app.get("/api/config/features", tags=["config"])
+def get_feature_flags() -> dict:
+    return {
+        "censored_correction": ae_config.ENABLE_CENSORED_CORRECTION,
+        "lt_variability": ae_config.ENABLE_LT_VARIABILITY,
+        "po_table": ae_config.ENABLE_PO_TABLE,
+        "order_policy": ae_config.ORDER_POLICY,
+    }
 
 
 app.include_router(dashboard.router)

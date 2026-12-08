@@ -107,7 +107,8 @@ def run_pipeline(
                         """
                         SELECT product_id, sku_code, product_name, category,
                                unit_cost, selling_price, current_stock, on_order_qty,
-                               lead_time_days, min_order_qty
+                               lead_time_days, min_order_qty,
+                               ordering_cost, holding_cost_rate, order_multiple
                         FROM products
                         ORDER BY product_id
                         """
@@ -181,6 +182,9 @@ def run_pipeline(
                     **dict(r),
                     "unit_cost": float(r["unit_cost"]),
                     "selling_price": float(r["selling_price"]),
+                    "ordering_cost": float(r["ordering_cost"]),
+                    "holding_cost_rate": float(r["holding_cost_rate"]),
+                    "order_multiple": int(r["order_multiple"]),
                     "on_order_qty": on_order_map.get(int(r["product_id"]), 0)
                     if use_po_table
                     else int(r["on_order_qty"]),
@@ -334,12 +338,13 @@ def run_pipeline(
                     lead_time_eff=lt_eff,
                     sigma_l=lt_std,
                     ss_method=ss_method,
+                    order_policy=active_policy,
                 )
                 csum = censor_by_pid[pid]
                 final_low_conf = fc.low_confidence or csum.low_confidence
 
                 logger.info(
-                    "%s | %s%s | model=%s | MAPE=%.2f%% | cens=%.1f%% | L=%.1f±%.2f | risk=%s | order=%d",
+                    "%s | %s%s | model=%s | MAPE=%.2f%% | cens=%.1f%% | L=%.1f±%.2f | eoq=%d | risk=%s | order=%d",
                     sku_code,
                     abc_class,
                     xyz_class,
@@ -348,6 +353,7 @@ def run_pipeline(
                     csum.censored_pct_90d,
                     lt_eff,
                     lt_std,
+                    inv.eoq,
                     inv.risk_status,
                     inv.recommended_order_qty,
                 )
@@ -385,6 +391,11 @@ def run_pipeline(
                         "lead_time_std": round(lt_std, 2),
                         "lead_time_obs": lt_obs,
                         "ss_method": inv.ss_method,
+                        "eoq": inv.eoq,
+                        "order_policy": inv.order_policy,
+                        "order_cycle_days": inv.order_cycle_days,
+                        "annual_cost_policy": inv.annual_cost_policy,
+                        "annual_cost_baseline": inv.annual_cost_baseline,
                     }
                 )
 
@@ -458,7 +469,9 @@ def run_pipeline(
                                 model_wape, baseline_mape, low_confidence, as_of_date, run_id,
                                 censored_days_90d, censored_pct_90d, lost_units_90d,
                                 lost_revenue_90d, demand_corrected, long_stockout,
-                                lead_time_mean, lead_time_std, lead_time_obs, ss_method
+                                lead_time_mean, lead_time_std, lead_time_obs, ss_method,
+                                eoq, order_policy, order_cycle_days,
+                                annual_cost_policy, annual_cost_baseline
                             ) VALUES (
                                 :product_id, :abc_class, :xyz_class, :total_revenue_90d, :cv_score,
                                 :avg_daily_demand, :demand_std_dev, :demand_lead_time, :demand_60d,
@@ -467,7 +480,9 @@ def run_pipeline(
                                 :model_wape, :baseline_mape, :low_confidence, :as_of_date, :run_id,
                                 :censored_days_90d, :censored_pct_90d, :lost_units_90d,
                                 :lost_revenue_90d, :demand_corrected, :long_stockout,
-                                :lead_time_mean, :lead_time_std, :lead_time_obs, :ss_method
+                                :lead_time_mean, :lead_time_std, :lead_time_obs, :ss_method,
+                                :eoq, :order_policy, :order_cycle_days,
+                                :annual_cost_policy, :annual_cost_baseline
                             )
                             ON CONFLICT (product_id) DO UPDATE SET
                                 abc_class             = EXCLUDED.abc_class,
@@ -500,6 +515,11 @@ def run_pipeline(
                                 lead_time_std         = EXCLUDED.lead_time_std,
                                 lead_time_obs         = EXCLUDED.lead_time_obs,
                                 ss_method             = EXCLUDED.ss_method,
+                                eoq                   = EXCLUDED.eoq,
+                                order_policy          = EXCLUDED.order_policy,
+                                order_cycle_days      = EXCLUDED.order_cycle_days,
+                                annual_cost_policy    = EXCLUDED.annual_cost_policy,
+                                annual_cost_baseline  = EXCLUDED.annual_cost_baseline,
                                 updated_at            = CURRENT_TIMESTAMP
                             """
                         ),

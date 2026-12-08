@@ -57,6 +57,7 @@ def test_simulate_matches_inventory_math_and_does_not_write_db() -> None:
             text(
                 """
                 SELECT p.current_stock, p.on_order_qty, p.lead_time_days, p.min_order_qty,
+                       p.unit_cost, p.order_multiple, p.ordering_cost, p.holding_cost_rate,
                        ia.abc_class, ia.demand_std_dev, ia.safety_stock, ia.reorder_point
                 FROM products p
                 JOIN inventory_analytics ia ON ia.product_id = p.product_id
@@ -71,25 +72,40 @@ def test_simulate_matches_inventory_math_and_does_not_write_db() -> None:
             ).scalars().all()
         ]
 
-    payload = {"lead_time_days": 14, "service_level_z": 1.65, "current_stock_override": 50}
+    payload = {
+        "lead_time_days": 14,
+        "service_level_z": 1.65,
+        "current_stock_override": 50,
+        "lead_time_std_days": 3.0,
+        "order_policy": "EOQ",
+    }
     resp = client.post("/api/products/1/simulate", json=payload)
     assert resp.status_code == 200
     sim = resp.json()["simulated"]
 
     expected = compute_all(
-        dict(before),
+        {
+            **dict(before),
+            "unit_cost": float(before["unit_cost"]),
+            "ordering_cost": float(before["ordering_cost"]),
+            "holding_cost_rate": float(before["holding_cost_rate"]),
+        },
         fc,
         sigma_daily=float(before["demand_std_dev"]),
         abc_class=str(before["abc_class"]),
         lead_time=14,
         z=1.65,
         stock_override=50,
+        sigma_l=3.0,
+        order_policy="EOQ",
     )
     assert sim["safety_stock"] == expected.safety_stock
     assert sim["reorder_point"] == expected.reorder_point
     assert sim["recommended_order_qty"] == expected.recommended_order_qty
     assert sim["risk_status"] == expected.risk_status
     assert sim["days_until_stockout"] == expected.days_until_stockout
+    assert sim["eoq"] == expected.eoq
+    assert sim["annual_cost_policy"] == expected.annual_cost_policy
 
     # Verify DB rows unchanged
     with SessionLocal() as db:

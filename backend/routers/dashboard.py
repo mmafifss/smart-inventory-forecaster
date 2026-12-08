@@ -38,9 +38,29 @@ def get_dashboard_summary(db: Session = Depends(get_db)) -> DashboardSummary:
                     ELSE 0 END
                 ), 0) AS overstock_val,
                 AVG(ia.model_mape) AS avg_mape,
-                AVG(ia.model_wape) AS avg_wape
+                AVG(ia.model_wape) AS avg_wape,
+                COALESCE(SUM(ia.lost_revenue_90d), 0) AS hist_lost_sales_90d,
+                COUNT(*) FILTER (WHERE COALESCE(ia.censored_days_90d, 0) > 0) AS stockout_skus_90d,
+                COALESCE(SUM(GREATEST(0, COALESCE(ia.annual_cost_baseline, 0) - COALESCE(ia.annual_cost_policy, 0))), 0) AS proj_savings,
+                AVG(
+                    CASE WHEN ia.lead_time_mean > 0 AND ia.lead_time_std IS NOT NULL
+                    THEN ia.lead_time_std / ia.lead_time_mean
+                    ELSE NULL END
+                ) AS avg_lt_cv
             FROM products p
             LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
+            """
+        )
+    ).mappings().one()
+
+    po_agg = db.execute(
+        text(
+            """
+            SELECT
+                COUNT(*) AS open_po_count,
+                COALESCE(SUM((quantity_ordered - quantity_received) * unit_cost), 0) AS open_po_value
+            FROM purchase_orders
+            WHERE status = 'OPEN'
             """
         )
     ).mappings().one()
@@ -117,4 +137,10 @@ def get_dashboard_summary(db: Session = Depends(get_db)) -> DashboardSummary:
         forecast_accuracy_pct=accuracy_pct,
         abc_xyz_matrix=matrix,
         last_pipeline_run=last_run,
+        historical_lost_sales_value_90d=round(float(agg["hist_lost_sales_90d"] or 0.0), 2),
+        skus_with_stockout_90d=int(agg["stockout_skus_90d"] or 0),
+        projected_annual_savings=round(float(agg["proj_savings"] or 0.0), 2),
+        avg_lead_time_cv=round(float(agg["avg_lt_cv"]), 4) if agg["avg_lt_cv"] is not None else None,
+        open_po_count=int(po_agg["open_po_count"] or 0),
+        open_po_value=round(float(po_agg["open_po_value"] or 0.0), 2),
     )

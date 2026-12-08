@@ -1,6 +1,8 @@
 """[TS-01] Unit tests for analytics_engine.inventory_math."""
 
 from analytics_engine.inventory_math import (
+    calc_annual_cost,
+    calc_eoq,
     compute_all,
     days_until_stockout,
     demand_over,
@@ -55,3 +57,60 @@ def test_risk_priority_and_dead_sku_guard() -> None:
     assert res.recommended_order_qty == 0
     assert reorder_point(0.0, 0) == 0
     assert demand_over([1.0, 2.0, 3.0], 2) == 3.0
+
+
+def test_eoq_golden_and_caps() -> None:
+    import math
+
+    # D_annual=3650, S=50, H=2 (holding_rate=0.2, unit_cost=10) -> sqrt(2*3650*50/2) = sqrt(182500) = 427.2 -> 428
+    eoq_val = calc_eoq(3650.0, 50.0, 0.2, 10.0)
+    assert eoq_val == 428
+    # Rounded up to order_multiple=12 -> 432
+    assert math.ceil(eoq_val / 12) * 12 == 432
+    # H = 0 -> EOQ = 0
+    assert calc_eoq(3650.0, 50.0, 0.0, 10.0) == 0
+
+    # q_cap prevents EOQ > 60-day cover on a slow SKU
+    prod_slow = {
+        "current_stock": 0,
+        "on_order_qty": 0,
+        "lead_time_days": 5,
+        "min_order_qty": 1,
+        "order_multiple": 1,
+        "ordering_cost": 500.0,
+        "holding_cost_rate": 0.2,
+        "unit_cost": 1.0,
+    }
+    res_slow = compute_all(prod_slow, [1.0] * 60, sigma_daily=0.2, abc_class="C", order_policy="EOQ")
+    # D_60 = 60, SS = 1 -> q_cap = 61 even though EOQ is much larger
+    assert res_slow.recommended_order_qty <= 62
+
+    # MOQ larger than EOQ wins
+    prod_moq = {**prod_slow, "min_order_qty": 100, "ordering_cost": 10.0, "unit_cost": 10.0}
+    res_moq = compute_all(prod_moq, [1.0] * 60, sigma_daily=0.2, abc_class="C", order_policy="EOQ")
+    assert res_moq.recommended_order_qty == 100
+
+    # position > ROP -> order_qty = 0
+    prod_rich = {**prod_slow, "current_stock": 500}
+    res_rich = compute_all(prod_rich, [1.0] * 60, sigma_daily=0.2, abc_class="C", order_policy="EOQ")
+    assert res_rich.recommended_order_qty == 0
+
+
+def test_eoq_minimizes_annual_cost_property() -> None:
+    import math
+    import random
+
+    rng = random.Random(42)
+    for _ in range(30):
+        d_ann = rng.uniform(200.0, 10000.0)
+        s = rng.uniform(10.0, 100.0)
+        rate = rng.uniform(0.15, 0.30)
+        cost = rng.uniform(5.0, 200.0)
+        ss = rng.randint(0, 50)
+        h = rate * cost
+        q_star = math.sqrt(2.0 * d_ann * s / h)
+        c_star = (d_ann / q_star) * s + (q_star / 2.0 + ss) * h
+        for mult in (0.5, 0.8, 1.25, 2.0):
+            q_other = max(1.0, q_star * mult)
+            c_other = calc_annual_cost(q_other, d_ann, s, rate, cost, ss)
+            assert c_star <= c_other + 1e-2
