@@ -91,3 +91,21 @@ def test_purchase_orders_lifecycle_create_receive_cancel() -> None:
                 {"stk": int(prod["current_stock"]), "pid": pid},
             )
             db.commit()
+
+
+def test_purchase_requisition_plan_budgets() -> None:
+    bad = client.post("/api/purchase-requisition/plan", json={"budget": -100})
+    assert bad.status_code == 422
+
+    r0 = client.post("/api/purchase-requisition/plan", json={"budget": 0})
+    assert r0.status_code == 200
+    assert r0.json()["approved"] == []
+    assert len(r0.json()["deferred"]) >= 1
+
+    r20k = client.post("/api/purchase-requisition/plan", json={"budget": 20000})
+    assert r20k.status_code == 200
+    assert r20k.json()["budget_used"] <= 20000
+
+    r_inf = client.post("/api/purchase-requisition/plan", json={"budget": 10_000_000})
+    assert r_inf.status_code == 200
+    assert r_inf.json()["deferred"] == []

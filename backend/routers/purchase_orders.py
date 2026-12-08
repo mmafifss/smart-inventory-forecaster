@@ -9,8 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from analytics_engine.planner import plan as run_pr_plan
 from backend.database import get_db
 from backend.schemas import (
+    PlanRequest,
+    PlanResponse,
     PurchaseOrderCreateRequest,
     PurchaseOrderListResponse,
     PurchaseOrderOut,
@@ -19,6 +22,7 @@ from backend.schemas import (
 )
 
 router = APIRouter(prefix="/api/purchase-orders", tags=["purchase-orders"])
+plan_router = APIRouter(prefix="/api/purchase-requisition", tags=["purchase-requisition"])
 
 
 def _row_to_po(r: dict) -> PurchaseOrderOut:
@@ -312,3 +316,62 @@ def cancel_purchase_order(po_id: int, db: Session = Depends(get_db)) -> Purchase
             "product_name": po["product_name"],
         }
     )
+
+
+@plan_router.post("/plan", response_model=PlanResponse)
+def plan_purchase_requisition(
+    payload: PlanRequest,
+    db: Session = Depends(get_db),
+) -> PlanResponse:
+    """[P2-AN-04] Budget-constrained PR planner (read-only)."""
+    rows = db.execute(
+        text(
+            """
+            SELECT
+                p.product_id, p.sku_code, p.product_name, p.category,
+                p.unit_cost, p.selling_price, p.current_stock,
+                COALESCE(vo.on_order_qty, p.on_order_qty) AS on_order_qty,
+                p.lead_time_days, p.min_order_qty, p.order_multiple,
+                ia.abc_class, ia.xyz_class, ia.reorder_point,
+                ia.recommended_order_qty, ia.risk_status, ia.days_until_stockout,
+                ia.demand_lead_time
+            FROM products p
+            INNER JOIN inventory_analytics ia ON ia.product_id = p.product_id
+            LEFT JOIN v_on_order vo ON vo.product_id = p.product_id
+            WHERE COALESCE(ia.recommended_order_qty, 0) > 0
+            """
+        )
+    ).mappings().all()
+
+    candidates = []
+    for r in rows:
+        pos = int(r["current_stock"]) + int(r["on_order_qty"])
+        d_l = float(r["demand_lead_time"] or 0.0)
+        shortfall = max(0.0, d_l - pos) if r["risk_status"] == "CRITICAL" else 0.0
+        candidates.append(
+            {
+                "product_id": int(r["product_id"]),
+                "sku_code": str(r["sku_code"]),
+                "product_name": str(r["product_name"]),
+                "category": str(r["category"]),
+                "abc_class": r["abc_class"],
+                "xyz_class": r["xyz_class"],
+                "current_stock": int(r["current_stock"]),
+                "on_order_qty": int(r["on_order_qty"]),
+                "reorder_point": int(r["reorder_point"] or 0),
+                "recommended_order_qty": int(r["recommended_order_qty"]),
+                "unit_cost": float(r["unit_cost"]),
+                "selling_price": float(r["selling_price"]),
+                "min_order_qty": int(r["min_order_qty"]),
+                "order_multiple": int(r["order_multiple"]),
+                "lead_time_days": int(r["lead_time_days"]),
+                "risk_status": str(r["risk_status"]),
+                "days_until_stockout": int(r["days_until_stockout"])
+                if r["days_until_stockout"] is not None
+                else None,
+                "shortfall": shortfall,
+            }
+        )
+
+    result = run_pr_plan(candidates, payload.budget)
+    return PlanResponse(**result)

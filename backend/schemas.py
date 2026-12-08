@@ -265,3 +265,43 @@ class ProductLeadTimeResponse(BaseModel):
     observations: int
     history: list[LeadTimeHistoryItem]
     histogram: list[LeadTimeHistogramBin]
+
+
+class PlanRequest(BaseModel):
+    budget: float = Field(ge=0.0)
+
+
+class PlannedItemOut(BaseModel):
+    product_id: int
+    sku_code: str
+    product_name: str
+    category: str
+    abc_class: str | None = None
+    xyz_class: str | None = None
+    current_stock: int
+    on_order_qty: int
+    reorder_point: int
+    recommended_order_qty: int
+    unit_cost: float
+    min_order_qty: int
+    order_multiple: int
+    lead_time_days: int
+    risk_status: str
+    days_until_stockout: int | None = None
+    approved_qty: int | None = None
+    is_partial: bool | None = None
+    approved_cost: float | None = None
+
+
+class ResidualRiskOut(BaseModel):
+    critical_deferred_count: int
+    estimated_lost_sales_value: float
+
+
+class PlanResponse(BaseModel):
+    approved: list[PlannedItemOut]
+    deferred: list[PlannedItemOut]
+    budget: float
+    budget_used: float
+    budget_remaining: float
+    residual_risk: ResidualRiskOut
