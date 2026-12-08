@@ -29,6 +29,8 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
   const [receiveTarget, setReceiveTarget] = useState<PurchaseOrderOut | null>(null);
   const [recvQty, setRecvQty] = useState("");
   const [recvDate, setRecvDate] = useState("");
+  const [recvLotCode, setRecvLotCode] = useState("");
+  const [recvExpiryDate, setRecvExpiryDate] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [analyticsStale, setAnalyticsStale] = useState(false);
@@ -53,6 +55,8 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
     setReceiveTarget(po);
     setRecvQty(String(po.quantity_ordered));
     setRecvDate("");
+    setRecvLotCode("");
+    setRecvExpiryDate("");
     setActionError(null);
   };
 
@@ -64,6 +68,8 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
       const res = await receivePurchaseOrder(receiveTarget.po_id, {
         quantity_received: Math.max(0, Number(recvQty) || 0),
         received_date: recvDate ? recvDate : null,
+        lot_code: recvLotCode.trim() ? recvLotCode.trim() : null,
+        expiry_date: recvExpiryDate ? recvExpiryDate : null,
       });
       setReceiveTarget(null);
       if (res.analytics_stale) setAnalyticsStale(true);
@@ -204,6 +210,7 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
                         <div className="max-w-[180px] truncate text-[11px] text-slate-500 dark:text-slate-400">
                           {po.product_name}
                           {po.supplier_name ? ` · ${po.supplier_name}` : ""}
+                          {po.warehouse_name ? ` · ${po.warehouse_name}` : ""}
                         </div>
                       </td>
                       <td className="px-3 py-2.5">
@@ -312,6 +319,31 @@ export function PurchaseOrdersPage({ currencyCode = "USD", onRunPipeline, isPipe
                   onChange={(e) => setRecvDate(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300">
+                    Lot Code (optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="LOT-..."
+                    value={recvLotCode}
+                    onChange={(e) => setRecvLotCode(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300">
+                    Expiry Date (optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={recvExpiryDate}
+                    onChange={(e) => setRecvExpiryDate(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
               </div>
             </div>
             <div className="mt-4 flex justify-end gap-2">

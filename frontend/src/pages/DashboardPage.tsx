@@ -26,13 +26,14 @@ import { LeadTimePanel } from "../components/LeadTimePanel";
 import { PrPlannerDrawer } from "../components/PrPlannerDrawer";
 import { RestockTable } from "../components/RestockTable";
 import { WhatIfSimulator } from "../components/WhatIfSimulator";
+import { InventoryOpsPage } from "./InventoryOpsPage";
 import { MasterDataPage } from "./MasterDataPage";
 import { PipelinePage } from "./PipelinePage";
 import { PurchaseOrdersPage } from "./PurchaseOrdersPage";
 import { ReportsPage } from "./ReportsPage";
 import { SettingsPage } from "./SettingsPage";
 
-type ActiveView = "dashboard" | "purchase-orders" | "master-data" | "pipeline" | "reports" | "settings";
+type ActiveView = "dashboard" | "purchase-orders" | "inventory-ops" | "master-data" | "pipeline" | "reports" | "settings";
 
 export function DashboardPage() {
   const queryClient = useQueryClient();
@@ -268,6 +269,17 @@ export function DashboardPage() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveView("inventory-ops")}
+                className={`rounded-md px-3 py-1.5 font-medium ${
+                  activeView === "inventory-ops"
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                }`}
+              >
+                {t("nav.inventoryOps")}
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveView("master-data")}
                 className={`rounded-md px-3 py-1.5 font-medium ${
                   activeView === "master-data"
@@ -417,6 +429,8 @@ export function DashboardPage() {
             onRunPipeline={handleRunPipeline}
             isPipelineRunning={activeRunId !== null}
           />
+        ) : activeView === "inventory-ops" ? (
+          <InventoryOpsPage currencyCode={currencyCode} />
         ) : activeView === "master-data" ? (
           <MasterDataPage currencyCode={currencyCode} />
         ) : activeView === "pipeline" ? (

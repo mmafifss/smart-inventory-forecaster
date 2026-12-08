@@ -52,6 +52,8 @@ export interface ProductItem {
   category_id?: number | null;
   supplier_id?: number | null;
   supplier_name?: string | null;
+  warehouse_id?: number | null;
+  warehouse_name?: string | null;
   is_active?: boolean;
   unit_cost: number;
   selling_price: number;
@@ -237,6 +239,8 @@ export interface PurchaseOrderOut {
   product_name: string | null;
   supplier_id?: number | null;
   supplier_name?: string | null;
+  warehouse_id?: number | null;
+  warehouse_name?: string | null;
   order_date: string;
   expected_date: string;
   received_date: string | null;
@@ -491,4 +495,94 @@ export interface ExecutiveReportResponse {
   top_critical_skus: ExecutiveSkuItem[];
   top_overstock_skus: ExecutiveSkuItem[];
   supplier_scorecard: SupplierScorecardItem[];
+}
+
+export interface WarehouseOut {
+  warehouse_id: number;
+  code: string;
+  name: string;
+  region: string | null;
+  is_default: boolean;
+  is_active: boolean;
+  created_at: string | null;
+  sku_count: number;
+  total_units: number;
+}
+
+export interface WarehouseStockItem {
+  warehouse_id: number;
+  warehouse_code: string;
+  warehouse_name: string;
+  product_id: number;
+  sku_code: string;
+  product_name: string;
+  category: string;
+  quantity: number;
+  local_min_stock: number;
+  unit_cost: number;
+  stock_value: number;
+}
+
+export interface TransferRecommendationOut {
+  product_id: number;
+  sku_code: string;
+  product_name: string;
+  from_warehouse_id: number;
+  from_warehouse_name: string;
+  to_warehouse_id: number;
+  to_warehouse_name: string;
+  donor_stock: number;
+  receiver_stock: number;
+  recommended_qty: number;
+  estimated_po_savings: number;
+}
+
+export interface TransferOut {
+  transfer_id: number;
+  product_id: number;
+  sku_code: string | null;
+  product_name: string | null;
+  from_warehouse_id: number;
+  from_warehouse_name: string | null;
+  to_warehouse_id: number;
+  to_warehouse_name: string | null;
+  quantity: number;
+  status: "REQUESTED" | "IN_TRANSIT" | "COMPLETED" | "CANCELLED";
+  notes: string | null;
+  requested_by: string | null;
+  completed_at: string | null;
+  created_at: string | null;
+}
+
+export interface TransferListResponse {
+  items: TransferOut[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface BatchOut {
+  batch_id: number;
+  product_id: number;
+  sku_code: string;
+  product_name: string;
+  warehouse_id: number;
+  warehouse_code: string;
+  warehouse_name: string;
+  lot_code: string;
+  quantity: number;
+  expiry_date: string;
+  received_date: string;
+  days_to_expiry: number;
+  expiry_status: "EXPIRED" | "EXPIRING_SOON" | "OK";
+  capital_value: number;
+}
+
+export interface BatchSummaryOut {
+  total_active_batches: number;
+  expired_batches: number;
+  expiring_soon_batches: number;
+  expired_units: number;
+  expiring_soon_units: number;
+  capital_at_expiry_risk: number;
 }

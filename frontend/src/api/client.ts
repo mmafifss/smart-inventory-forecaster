@@ -3,6 +3,8 @@ import type {
   AlertItem,
   AlertListResponse,
   AuditLogListResponse,
+  BatchOut,
+  BatchSummaryOut,
   CategoryOut,
   DashboardSummary,
   DemandAdjustmentPoint,
@@ -30,8 +32,13 @@ import type {
   SimulateResponse,
   SupplierOut,
   SupplierScorecardItem,
+  TransferListResponse,
+  TransferOut,
+  TransferRecommendationOut,
   UserOut,
   UserRole,
+  WarehouseOut,
+  WarehouseStockItem,
 } from "../types/api";
 
 export class ApiError extends Error {
@@ -181,7 +188,12 @@ export function createPurchaseOrders(
 
 export function receivePurchaseOrder(
   poId: number,
-  body: { quantity_received: number; received_date: string | null }
+  body: {
+    quantity_received: number;
+    received_date: string | null;
+    lot_code?: string | null;
+    expiry_date?: string | null;
+  }
 ): Promise<PurchaseOrderReceiveResponse> {
   return requestJson<PurchaseOrderReceiveResponse>(`/api/purchase-orders/${poId}/receive`, {
     method: "POST",
@@ -483,4 +495,114 @@ export function triggerSchedulerDigest(): Promise<DigestResponse> {
 
 export function fetchExecutiveReport(): Promise<ExecutiveReportResponse> {
   return requestJson<ExecutiveReportResponse>("/api/reports/executive/summary");
+}
+
+// --- Phase 6: Multi-Warehouse, Transfers & FEFO Batches ---
+export function fetchWarehouses(includeInactive = false): Promise<WarehouseOut[]> {
+  return requestJson<WarehouseOut[]>(`/api/master/warehouses?include_inactive=${includeInactive}`);
+}
+
+export function createWarehouse(body: {
+  code: string;
+  name: string;
+  region?: string | null;
+  is_default?: boolean;
+}): Promise<WarehouseOut> {
+  return requestJson<WarehouseOut>("/api/master/warehouses", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateWarehouse(
+  warehouseId: number,
+  body: Partial<{
+    code: string;
+    name: string;
+    region: string | null;
+    is_default: boolean;
+    is_active: boolean;
+  }>
+): Promise<WarehouseOut> {
+  return requestJson<WarehouseOut>(`/api/master/warehouses/${warehouseId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteWarehouse(warehouseId: number): Promise<WarehouseOut> {
+  return requestJson<WarehouseOut>(`/api/master/warehouses/${warehouseId}`, { method: "DELETE" });
+}
+
+export function fetchWarehouseStock(warehouseId?: number): Promise<WarehouseStockItem[]> {
+  const qs = warehouseId ? `?warehouse_id=${warehouseId}` : "";
+  return requestJson<WarehouseStockItem[]>(`/api/warehouses/stock${qs}`);
+}
+
+export function fetchTransferRecommendations(): Promise<TransferRecommendationOut[]> {
+  return requestJson<TransferRecommendationOut[]>("/api/transfers/recommendations");
+}
+
+export function fetchTransfers(status?: string): Promise<TransferListResponse> {
+  const qs = status ? `?status=${status}` : "";
+  return requestJson<TransferListResponse>(`/api/transfers${qs}`);
+}
+
+export function createTransfer(body: {
+  product_id: number;
+  from_warehouse_id: number;
+  to_warehouse_id: number;
+  quantity: number;
+  notes?: string | null;
+}): Promise<TransferOut> {
+  return requestJson<TransferOut>("/api/transfers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function dispatchTransfer(transferId: number): Promise<TransferOut> {
+  return requestJson<TransferOut>(`/api/transfers/${transferId}/dispatch`, { method: "POST" });
+}
+
+export function completeTransfer(transferId: number): Promise<TransferOut> {
+  return requestJson<TransferOut>(`/api/transfers/${transferId}/complete`, { method: "POST" });
+}
+
+export function cancelTransfer(transferId: number): Promise<TransferOut> {
+  return requestJson<TransferOut>(`/api/transfers/${transferId}/cancel`, { method: "POST" });
+}
+
+export function fetchBatches(warehouseId?: number): Promise<BatchOut[]> {
+  const qs = warehouseId ? `?warehouse_id=${warehouseId}` : "";
+  return requestJson<BatchOut[]>(`/api/batches${qs}`);
+}
+
+export function fetchBatchesSummary(): Promise<BatchSummaryOut> {
+  return requestJson<BatchSummaryOut>("/api/batches/summary");
+}
+
+export function createBatch(body: {
+  product_id: number;
+  warehouse_id: number;
+  lot_code: string;
+  quantity: number;
+  expiry_date: string;
+}): Promise<BatchOut> {
+  return requestJson<BatchOut>("/api/batches", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function consumeBatch(batchId: number, quantity: number): Promise<BatchOut> {
+  return requestJson<BatchOut>(`/api/batches/${batchId}/consume`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ quantity }),
+  });
 }

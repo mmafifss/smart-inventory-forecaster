@@ -149,6 +149,17 @@ export const en = {
   "reports.subtitle": "Management snapshot of stock risks, restock priorities, and supplier OTIF",
   "reports.exportCsv": "Export CSV (Excel)",
   "reports.printPdf": "Print / Save PDF",
+  "nav.inventoryOps": "Transfers & Expiry",
+  "warehouses.tabTitle": "Warehouses",
+  "warehouses.addWarehouse": "Add Warehouse",
+  "transfers.title": "Stock Transfers & Rebalancing",
+  "transfers.recommendations": "Rebalancing Recommendations",
+  "transfers.requestTransfer": "Request Transfer",
+  "transfers.newTransfer": "New Transfer",
+  "batches.title": "FEFO Batch Expiry",
+  "batches.register": "Register Batch",
+  "batches.consume": "Consume",
+  "batches.riskCapital": "Capital at Expiry Risk",
 } as const;
 
 export type TranslationKey = keyof typeof en;
