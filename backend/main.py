@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
-
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
@@ -16,6 +16,7 @@ from backend import audit
 from backend.auth import ensure_default_users
 from backend.database import SessionLocal, get_db
 from backend.routers import alerts, auth, dashboard, imports, master, pipeline, products, promo_events, purchase_orders, settings, suppliers
+from backend.scheduler import scheduler_loop
 from backend.schemas import HealthResponse
 
 
@@ -26,7 +27,15 @@ async def lifespan(_app: FastAPI):
             ensure_default_users(db)
     except Exception:
         pass
-    yield
+    sched_task = asyncio.create_task(scheduler_loop())
+    try:
+        yield
+    finally:
+        sched_task.cancel()
+        try:
+            await sched_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(

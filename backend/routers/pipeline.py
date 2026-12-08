@@ -12,11 +12,14 @@ from sqlalchemy.orm import Session
 from backend.audit import record_audit
 from backend.auth import Actor, require_role
 from backend.database import get_db
+from backend.scheduler import get_scheduler_status, send_executive_digest
 from backend.schemas import (
+    DigestResponse,
     PipelineAccuracyItem,
     PipelineRunListResponse,
     PipelineRunResponse,
     PipelineTriggerResponse,
+    SchedulerStatusResponse,
 )
 
 router = APIRouter(prefix="/api/pipeline", tags=["pipeline"])
@@ -63,7 +66,8 @@ def list_pipeline_runs(
     rows = db.execute(
         text(
             """
-            SELECT run_id, status, started_at, finished_at, as_of_date,
+            SELECT run_id, status, COALESCE(trigger_source, 'MANUAL') AS trigger_source,
+                   started_at, finished_at, as_of_date,
                    skus_processed, skus_failed, avg_mape, avg_wape,
                    duration_seconds, error_message, feature_flags
             FROM pipeline_runs
@@ -90,7 +94,8 @@ def get_latest_pipeline_run(
     row = db.execute(
         text(
             """
-            SELECT run_id, status, started_at, finished_at, as_of_date,
+            SELECT run_id, status, COALESCE(trigger_source, 'MANUAL') AS trigger_source,
+                   started_at, finished_at, as_of_date,
                    skus_processed, skus_failed, avg_mape, avg_wape,
                    duration_seconds, error_message, feature_flags
             FROM pipeline_runs
@@ -114,7 +119,8 @@ def get_pipeline_run(
     row = db.execute(
         text(
             """
-            SELECT run_id, status, started_at, finished_at, as_of_date,
+            SELECT run_id, status, COALESCE(trigger_source, 'MANUAL') AS trigger_source,
+                   started_at, finished_at, as_of_date,
                    skus_processed, skus_failed, avg_mape, avg_wape,
                    duration_seconds, error_message, feature_flags
             FROM pipeline_runs
@@ -169,6 +175,7 @@ def _row_to_run(r: dict) -> PipelineRunResponse:
     return PipelineRunResponse(
         run_id=int(r["run_id"]),
         status=str(r["status"]),
+        trigger_source=str(r.get("trigger_source") or "MANUAL"),
         started_at=r["started_at"],
         finished_at=r["finished_at"],
         as_of_date=r["as_of_date"],
@@ -180,3 +187,22 @@ def _row_to_run(r: dict) -> PipelineRunResponse:
         error_message=r["error_message"],
         feature_flags=r.get("feature_flags"),
     )
+
+
+@router.get("/scheduler/status", response_model=SchedulerStatusResponse)
+def scheduler_status(
+    db: Session = Depends(get_db),
+    _actor: Actor = Depends(require_role("VIEWER", "BUYER", "ADMIN")),
+) -> SchedulerStatusResponse:
+    return SchedulerStatusResponse(**get_scheduler_status(db))
+
+
+@router.post("/scheduler/digest", response_model=DigestResponse)
+def trigger_digest(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+) -> DigestResponse:
+    res = send_executive_digest(db)
+    record_audit(db, actor, "DIGEST_SEND", "SCHEDULER", None, res)
+    db.commit()
+    return DigestResponse(**res)

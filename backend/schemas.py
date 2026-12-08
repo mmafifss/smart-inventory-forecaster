@@ -179,6 +179,7 @@ class PipelineTriggerResponse(BaseModel):
 class PipelineRunResponse(BaseModel):
     run_id: int
     status: str
+    trigger_source: str = "MANUAL"
     started_at: dt.datetime
     finished_at: dt.datetime | None = None
     as_of_date: dt.date | None = None
@@ -189,6 +190,19 @@ class PipelineRunResponse(BaseModel):
     duration_seconds: float | None = None
     error_message: str | None = None
     feature_flags: dict | None = None
+
+
+class SchedulerStatusResponse(BaseModel):
+    enabled: bool
+    interval_hours: int
+    hour_utc: int
+    last_run_at: dt.datetime | None = None
+    next_run_eta: dt.datetime | None = None
+
+
+class DigestResponse(BaseModel):
+    sent: bool
+    detail: str
 
 
 class PipelineRunListResponse(BaseModel):
