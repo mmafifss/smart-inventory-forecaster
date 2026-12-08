@@ -204,3 +204,32 @@ class PurchaseOrderReceiveRequest(BaseModel):
 
 class PurchaseOrderReceiveResponse(PurchaseOrderOut):
     analytics_stale: bool = True
+
+
+class DemandAdjustmentPoint(BaseModel):
+    date: dt.date
+    qty_raw: float
+    qty_adjusted: float
+    censored: bool
+    end_stock: int | None = None
+
+
+class LeadTimeHistoryItem(BaseModel):
+    po_id: int
+    order_date: dt.date
+    received_date: dt.date
+    actual_lead_time_days: int
+
+
+class LeadTimeHistogramBin(BaseModel):
+    days: int
+    count: int
+
+
+class ProductLeadTimeResponse(BaseModel):
+    configured_lead_time: int
+    lead_time_mean: float
+    lead_time_std: float
+    observations: int
+    history: list[LeadTimeHistoryItem]
+    histogram: list[LeadTimeHistogramBin]

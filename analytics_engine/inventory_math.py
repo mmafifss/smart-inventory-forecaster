@@ -9,6 +9,7 @@ from typing import Any, Sequence
 from scipy.stats import norm
 
 from analytics_engine.config import CLASS_Z, REVIEW_CYCLE_DAYS
+from analytics_engine.lead_time import LeadTimeStats, lead_time_stats  # noqa: F401
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,7 @@ class InventoryResult:
     recommended_order_qty: int
     days_until_stockout: int | None
     risk_status: str
+    ss_method: str = "BASIC"
 
 
 def z_from_service_level(sl: float) -> float:
@@ -34,9 +36,17 @@ def default_z(abc_class: str) -> float:
     return float(CLASS_Z.get(abc_class, CLASS_Z["C"]))
 
 
-def safety_stock(z: float, sigma_daily: float, lead_time: int) -> int:
-    """SS = ceil(Z * sigma_daily * sqrt(L))."""
-    return math.ceil(max(0.0, float(z)) * max(0.0, float(sigma_daily)) * math.sqrt(max(0, int(lead_time))))
+def safety_stock(
+    z: float,
+    sigma_daily: float,
+    lead_time: float,
+    d_bar: float = 0.0,
+    sigma_l: float = 0.0,
+) -> int:
+    """SS = ceil(Z * sqrt(L_eff * sigma_d^2 + d_bar^2 * sigma_L^2))."""
+    var_demand = max(0.0, float(lead_time)) * (max(0.0, float(sigma_daily)) ** 2)
+    var_lt = (max(0.0, float(d_bar)) ** 2) * (max(0.0, float(sigma_l)) ** 2)
+    return math.ceil(max(0.0, float(z)) * math.sqrt(var_demand + var_lt))
 
 
 def demand_over(forecast: Sequence[float], days: int) -> float:
@@ -105,9 +115,16 @@ def compute_all(
     lead_time: int | None = None,
     z: float | None = None,
     stock_override: int | None = None,
+    lead_time_eff: float | None = None,
+    sigma_l: float = 0.0,
+    ss_method: str | None = None,
 ) -> InventoryResult:
     """Compute all inventory metrics for a SKU from forecast & product attributes."""
     l_days = int(lead_time if lead_time is not None else _attr(product, "lead_time_days", 7))
+    l_eff = float(lead_time_eff if lead_time_eff is not None else l_days)
+    if lead_time is None and lead_time_eff is not None:
+        l_days = max(1, min(45, math.ceil(l_eff)))
+
     z_val = float(z if z is not None else default_z(abc_class))
     curr_stock = int(stock_override if stock_override is not None else _attr(product, "current_stock", 0))
     on_order = int(_attr(product, "on_order_qty", 0))
@@ -118,7 +135,9 @@ def compute_all(
     d_cover = demand_over(forecast, l_days + REVIEW_CYCLE_DAYS)
     d_60 = demand_over(forecast, 60)
 
-    ss = safety_stock(z_val, sigma_daily, l_days)
+    d_bar = (d_lead / l_days) if l_days > 0 else 0.0
+    ss = safety_stock(z_val, sigma_daily, l_eff, d_bar=d_bar, sigma_l=sigma_l)
+    method = ss_method if ss_method is not None else ("LT_VAR" if sigma_l > 0.0 else "BASIC")
     rop = reorder_point(d_lead, ss)
     qty = order_qty(position, rop, d_cover, ss, moq)
     stockout_days = days_until_stockout(position, forecast)
@@ -132,4 +151,5 @@ def compute_all(
         recommended_order_qty=qty,
         days_until_stockout=stockout_days,
         risk_status=status,
+        ss_method=method,
     )

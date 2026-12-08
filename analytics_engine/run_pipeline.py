@@ -28,6 +28,7 @@ from analytics_engine.config import (
 )
 from analytics_engine.forecaster import ForecastResult, forecast_sku
 from analytics_engine.inventory_math import compute_all
+from analytics_engine.lead_time import lead_time_stats
 from analytics_engine.preprocessing import cap_iqr_series, preprocess_sku
 from analytics_engine.segmentation import segment_skus
 
@@ -142,11 +143,47 @@ def run_pipeline(
                     else []
                 )
 
+                po_obs_rows = (
+                    conn.execute(
+                        text(
+                            """
+                            SELECT product_id, actual_lead_time_days
+                            FROM (
+                                SELECT product_id, actual_lead_time_days,
+                                       ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY received_date DESC, po_id DESC) AS rn
+                                FROM purchase_orders
+                                WHERE status = 'RECEIVED'
+                                  AND received_date >= :start_date
+                                  AND actual_lead_time_days IS NOT NULL
+                            ) t
+                            WHERE rn <= :max_obs
+                            """
+                        ),
+                        {"start_date": window_start, "max_obs": cfg.LT_MAX_OBS},
+                    ).mappings().all()
+                    if use_lt_var
+                    else []
+                )
+
+                on_order_rows = (
+                    conn.execute(text("SELECT product_id, on_order_qty FROM v_on_order")).mappings().all()
+                    if use_po_table
+                    else []
+                )
+
+            on_order_map = {int(r["product_id"]): int(r["on_order_qty"]) for r in on_order_rows}
+            po_obs_by_pid: dict[int, list[int]] = {}
+            for r in po_obs_rows:
+                po_obs_by_pid.setdefault(int(r["product_id"]), []).append(int(r["actual_lead_time_days"]))
+
             products_list = [
                 {
                     **dict(r),
                     "unit_cost": float(r["unit_cost"]),
                     "selling_price": float(r["selling_price"]),
+                    "on_order_qty": on_order_map.get(int(r["product_id"]), 0)
+                    if use_po_table
+                    else int(r["on_order_qty"]),
                 }
                 for r in products_rows
             ]
@@ -274,24 +311,43 @@ def run_pipeline(
                         skus_failed += 1
                         continue
 
+                if use_lt_var:
+                    lt_s = lead_time_stats(po_obs_by_pid.get(pid, []), int(prod["lead_time_days"]))
+                    lt_days = lt_s.l_days
+                    lt_eff = lt_s.l_eff
+                    lt_std = lt_s.sigma_l
+                    lt_obs = lt_s.obs
+                    ss_method = "LT_VAR"
+                else:
+                    lt_days = int(prod["lead_time_days"])
+                    lt_eff = float(lt_days)
+                    lt_std = 0.0
+                    lt_obs = 0
+                    ss_method = "BASIC"
+
                 inv = compute_all(
                     prod,
                     fc.predicted,
                     sigma_daily=sigma_daily,
                     abc_class=abc_class,
+                    lead_time=lt_days,
+                    lead_time_eff=lt_eff,
+                    sigma_l=lt_std,
+                    ss_method=ss_method,
                 )
                 csum = censor_by_pid[pid]
                 final_low_conf = fc.low_confidence or csum.low_confidence
 
                 logger.info(
-                    "%s | %s%s | model=%s | MAPE=%.2f%% | WAPE=%.2f%% | cens=%.1f%% | risk=%s | order=%d",
+                    "%s | %s%s | model=%s | MAPE=%.2f%% | cens=%.1f%% | L=%.1f±%.2f | risk=%s | order=%d",
                     sku_code,
                     abc_class,
                     xyz_class,
                     fc.model_used,
                     fc.mape,
-                    fc.wape,
                     csum.censored_pct_90d,
+                    lt_eff,
+                    lt_std,
                     inv.risk_status,
                     inv.recommended_order_qty,
                 )
@@ -325,6 +381,10 @@ def run_pipeline(
                         "lost_revenue_90d": csum.lost_revenue_90d,
                         "demand_corrected": csum.demand_corrected,
                         "long_stockout": csum.long_stockout,
+                        "lead_time_mean": round(lt_eff, 2),
+                        "lead_time_std": round(lt_std, 2),
+                        "lead_time_obs": lt_obs,
+                        "ss_method": inv.ss_method,
                     }
                 )
 
@@ -397,7 +457,8 @@ def run_pipeline(
                                 days_until_stockout, risk_status, model_used, model_mape,
                                 model_wape, baseline_mape, low_confidence, as_of_date, run_id,
                                 censored_days_90d, censored_pct_90d, lost_units_90d,
-                                lost_revenue_90d, demand_corrected, long_stockout
+                                lost_revenue_90d, demand_corrected, long_stockout,
+                                lead_time_mean, lead_time_std, lead_time_obs, ss_method
                             ) VALUES (
                                 :product_id, :abc_class, :xyz_class, :total_revenue_90d, :cv_score,
                                 :avg_daily_demand, :demand_std_dev, :demand_lead_time, :demand_60d,
@@ -405,7 +466,8 @@ def run_pipeline(
                                 :days_until_stockout, :risk_status, :model_used, :model_mape,
                                 :model_wape, :baseline_mape, :low_confidence, :as_of_date, :run_id,
                                 :censored_days_90d, :censored_pct_90d, :lost_units_90d,
-                                :lost_revenue_90d, :demand_corrected, :long_stockout
+                                :lost_revenue_90d, :demand_corrected, :long_stockout,
+                                :lead_time_mean, :lead_time_std, :lead_time_obs, :ss_method
                             )
                             ON CONFLICT (product_id) DO UPDATE SET
                                 abc_class             = EXCLUDED.abc_class,
@@ -434,6 +496,10 @@ def run_pipeline(
                                 lost_revenue_90d      = EXCLUDED.lost_revenue_90d,
                                 demand_corrected      = EXCLUDED.demand_corrected,
                                 long_stockout         = EXCLUDED.long_stockout,
+                                lead_time_mean        = EXCLUDED.lead_time_mean,
+                                lead_time_std         = EXCLUDED.lead_time_std,
+                                lead_time_obs         = EXCLUDED.lead_time_obs,
+                                ss_method             = EXCLUDED.ss_method,
                                 updated_at            = CURRENT_TIMESTAMP
                             """
                         ),

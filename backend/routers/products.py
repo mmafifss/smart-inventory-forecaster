@@ -9,14 +9,20 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from analytics_engine.censoring import correct_censored
 from analytics_engine.inventory_math import compute_all
+from analytics_engine.preprocessing import preprocess_sku
 from backend.database import get_db
 from backend.schemas import (
+    DemandAdjustmentPoint,
     ForecastPoint,
     HistoricalPoint,
     InventoryProjectionPoint,
+    LeadTimeHistogramBin,
+    LeadTimeHistoryItem,
     ProductForecastResponse,
     ProductItem,
+    ProductLeadTimeResponse,
     ProductsResponse,
     SimulateRequest,
     SimulateResponse,
@@ -374,3 +380,122 @@ def simulate_product_inventory(
     )
 
     return SimulateResponse(baseline=baseline, simulated=simulated, delta=delta)
+
+
+@router.get("/{product_id}/demand-adjustment", response_model=list[DemandAdjustmentPoint])
+def get_demand_adjustment(product_id: int, db: Session = Depends(get_db)) -> list[DemandAdjustmentPoint]:
+    """[P2] Return last 90 days of raw vs stockout-adjusted daily demand."""
+    import pandas as pd
+
+    prod = db.execute(
+        text("SELECT product_id, sku_code FROM products WHERE product_id = :pid"),
+        {"pid": product_id},
+    ).mappings().first()
+    if prod is None:
+        raise HTTPException(status_code=404, detail=f"Product {product_id} not found")
+
+    as_of = db.execute(text("SELECT MAX(sale_date) FROM daily_sales")).scalar_one()
+    if as_of is None:
+        return []
+
+    win_start = as_of - dt.timedelta(days=364)
+    sales_rows = db.execute(
+        text(
+            """
+            SELECT sale_date, quantity_sold, is_promo
+            FROM daily_sales
+            WHERE product_id = :pid AND sale_date >= :s AND sale_date <= :e
+            ORDER BY sale_date
+            """
+        ),
+        {"pid": product_id, "s": win_start, "e": as_of},
+    ).mappings().all()
+    snaps_rows = db.execute(
+        text(
+            """
+            SELECT snapshot_date, end_stock
+            FROM inventory_snapshots
+            WHERE product_id = :pid AND snapshot_date >= :s AND snapshot_date <= :e
+            ORDER BY snapshot_date
+            """
+        ),
+        {"pid": product_id, "s": win_start, "e": as_of},
+    ).mappings().all()
+
+    prep = preprocess_sku(pd.DataFrame([dict(r) for r in sales_rows]), as_of_date=as_of, sku_code=prod["sku_code"])
+    adj = correct_censored(prep, pd.DataFrame([dict(r) for r in snaps_rows]))
+
+    cutoff_90 = as_of - dt.timedelta(days=89)
+    recent = adj[adj["date"] >= cutoff_90]
+    return [
+        DemandAdjustmentPoint(
+            date=row["date"],
+            qty_raw=float(row["qty_raw"]),
+            qty_adjusted=float(row["qty_adjusted"]),
+            censored=bool(row["censored"]),
+            end_stock=None if pd.isna(row["end_stock"]) else int(row["end_stock"]),
+        )
+        for _, row in recent.iterrows()
+    ]
+
+
+@router.get("/{product_id}/lead-time", response_model=ProductLeadTimeResponse)
+def get_product_lead_time(product_id: int, db: Session = Depends(get_db)) -> ProductLeadTimeResponse:
+    """[P2] Return configured vs empirical lead-time stats, PO history, and histogram."""
+    row = db.execute(
+        text(
+            """
+            SELECT p.lead_time_days, ia.lead_time_mean, ia.lead_time_std, ia.lead_time_obs
+            FROM products p
+            LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
+            WHERE p.product_id = :pid
+            """
+        ),
+        {"pid": product_id},
+    ).mappings().first()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Product {product_id} not found")
+
+    po_rows = db.execute(
+        text(
+            """
+            SELECT po_id, order_date, received_date, actual_lead_time_days
+            FROM purchase_orders
+            WHERE product_id = :pid
+              AND status = 'RECEIVED'
+              AND actual_lead_time_days IS NOT NULL
+            ORDER BY received_date DESC, po_id DESC
+            LIMIT 12
+            """
+        ),
+        {"pid": product_id},
+    ).mappings().all()
+
+    hist_counts: dict[int, int] = {}
+    history: list[LeadTimeHistoryItem] = []
+    for r in po_rows:
+        lt_d = int(r["actual_lead_time_days"])
+        hist_counts[lt_d] = hist_counts.get(lt_d, 0) + 1
+        history.append(
+            LeadTimeHistoryItem(
+                po_id=int(r["po_id"]),
+                order_date=r["order_date"],
+                received_date=r["received_date"],
+                actual_lead_time_days=lt_d,
+            )
+        )
+
+    histogram = [
+        LeadTimeHistogramBin(days=d, count=hist_counts[d])
+        for d in sorted(hist_counts.keys())
+    ]
+
+    l_conf = int(row["lead_time_days"])
+    return ProductLeadTimeResponse(
+        configured_lead_time=l_conf,
+        lead_time_mean=float(row["lead_time_mean"]) if row["lead_time_mean"] is not None else float(l_conf),
+        lead_time_std=float(row["lead_time_std"]) if row["lead_time_std"] is not None else 0.0,
+        observations=int(row["lead_time_obs"]) if row["lead_time_obs"] is not None else len(history),
+        history=history,
+        histogram=histogram,
+    )
