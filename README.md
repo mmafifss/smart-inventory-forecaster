@@ -140,6 +140,18 @@ docker compose up --build
 | `POST` / `GET` | `/api/purchase-orders` | Create & list Purchase Orders |
 | `POST` | `/api/purchase-orders/{id}/receive` | Receive PO, update stock & snapshot |
 | `POST` | `/api/purchase-orders/{id}/cancel` | Cancel an OPEN PO |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/master/categories` | Categories Master Data CRUD (soft-deactivate) |
+| `POST` / `PUT` / `PATCH` | `/api/master/products` | Products / SKUs Master Data CRUD & status toggle |
+| `GET` / `PUT` / `POST` | `/api/settings` | Runtime `app_settings` (`reset` restores defaults) |
+| `POST` / `GET` | `/api/imports/{products\|daily-sales}` | Atomic CSV import (`dry_run`), plus `/templates/{kind}` |
+| `GET` | `/api/pipeline/runs` | Paginated pipeline execution history |
+
+## Phase 3 Operational Features
+
+- **Master Data (`MasterDataPage`):** Manage categories and active/inactive SKUs without touching SQL.
+- **Dynamic Settings (`SettingsPage`):** Update ABC/XYZ cutoffs, service-level Z-scores, review cycle, feature flags, `currency_code`, and `default_locale` at runtime in PostgreSQL (`app_settings`).
+- **CSV Import:** Upload `products.csv` (`sku_code, product_name, category, unit_cost, selling_price, current_stock, lead_time_days, min_order_qty`) or `daily_sales.csv` (`sku_code, sale_date, quantity_sold`, optional `revenue, is_promo, end_stock`) with `dry_run` preview and atomic row-level validation.
+- **Dark Theme & i18n:** `light` / `dark` / `system` theme toggle (Tailwind `class` mode + Recharts theming) and live `EN | ID` language switcher with runtime `Intl.NumberFormat` currency formatting.
 
 ## Testing
 
