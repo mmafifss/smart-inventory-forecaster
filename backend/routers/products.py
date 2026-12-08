@@ -96,6 +96,10 @@ def _row_to_product_item(row: dict) -> ProductItem:
         lost_revenue_90d=float(row["lost_revenue_90d"]) if row.get("lost_revenue_90d") is not None else None,
         demand_corrected=bool(row.get("demand_corrected") or False),
         long_stockout=bool(row.get("long_stockout") or False),
+        data_status=str(row.get("data_status") or "ACTIVE"),
+        data_quality_score=int(row["data_quality_score"]) if row.get("data_quality_score") is not None else None,
+        data_quality_tier=row.get("data_quality_tier"),
+        data_quality_flags=list(row.get("data_quality_flags") or []),
     )
 
 
@@ -205,7 +209,9 @@ def list_products(
                 ia.eoq, ia.order_policy, ia.order_cycle_days,
                 ia.annual_cost_policy, ia.annual_cost_baseline,
                 ia.censored_days_90d, ia.censored_pct_90d, ia.lost_units_90d,
-                ia.lost_revenue_90d, ia.demand_corrected, ia.long_stockout
+                ia.lost_revenue_90d, ia.demand_corrected, ia.long_stockout,
+                COALESCE(p.data_status, 'ACTIVE') AS data_status,
+                ia.data_quality_score, ia.data_quality_tier, ia.data_quality_flags
             FROM products p
             LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
             LEFT JOIN v_on_order vo ON vo.product_id = p.product_id
@@ -265,7 +271,9 @@ def get_product_forecast(
                 ia.eoq, ia.order_policy, ia.order_cycle_days,
                 ia.annual_cost_policy, ia.annual_cost_baseline,
                 ia.censored_days_90d, ia.censored_pct_90d, ia.lost_units_90d,
-                ia.lost_revenue_90d, ia.demand_corrected, ia.long_stockout
+                ia.lost_revenue_90d, ia.demand_corrected, ia.long_stockout,
+                COALESCE(p.data_status, 'ACTIVE') AS data_status,
+                ia.data_quality_score, ia.data_quality_tier, ia.data_quality_flags
             FROM products p
             LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
             LEFT JOIN v_on_order vo ON vo.product_id = p.product_id

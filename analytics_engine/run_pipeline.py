@@ -29,7 +29,7 @@ from analytics_engine.config import (
 from analytics_engine.forecaster import ForecastResult, forecast_sku
 from analytics_engine.inventory_math import compute_all
 from analytics_engine.lead_time import lead_time_stats
-from analytics_engine.preprocessing import cap_iqr_series, preprocess_sku
+from analytics_engine.preprocessing import cap_iqr_series, compute_sku_data_quality, preprocess_sku
 from analytics_engine.segmentation import segment_skus
 from analytics_engine.settings_loader import load_runtime_settings
 
@@ -135,7 +135,8 @@ def run_pipeline(
                         SELECT product_id, sku_code, product_name, category, category_id,
                                unit_cost, selling_price, current_stock, on_order_qty,
                                lead_time_days, min_order_qty,
-                               ordering_cost, holding_cost_rate, order_multiple
+                               ordering_cost, holding_cost_rate, order_multiple,
+                               COALESCE(data_status, 'ACTIVE') AS data_status
                         FROM products
                         WHERE is_active = TRUE
                         ORDER BY product_id
@@ -156,21 +157,30 @@ def run_pipeline(
                     {"start_date": window_start, "as_of_date": as_of_date},
                 ).mappings().all()
 
-                snapshots_rows = (
-                    conn.execute(
-                        text(
-                            """
-                            SELECT product_id, snapshot_date, end_stock
-                            FROM inventory_snapshots
-                            WHERE snapshot_date >= :start_date AND snapshot_date <= :as_of_date
-                            ORDER BY product_id, snapshot_date
-                            """
-                        ),
-                        {"start_date": window_start, "as_of_date": as_of_date},
-                    ).mappings().all()
-                    if use_censored
-                    else []
-                )
+                snapshots_rows = conn.execute(
+                    text(
+                        """
+                        SELECT product_id, snapshot_date, end_stock
+                        FROM inventory_snapshots
+                        WHERE snapshot_date >= :start_date AND snapshot_date <= :as_of_date
+                        ORDER BY product_id, snapshot_date
+                        """
+                    ),
+                    {"start_date": window_start, "as_of_date": as_of_date},
+                ).mappings().all()
+
+                closure_rows = conn.execute(
+                    text(
+                        """
+                        SELECT closure_date
+                        FROM calendar_closures
+                        WHERE warehouse_id IS NULL
+                          AND closure_date >= :start_date AND closure_date <= :as_of_date
+                        """
+                    ),
+                    {"start_date": window_start, "as_of_date": as_of_date},
+                ).all()
+                closure_dates = {r[0] for r in closure_rows}
 
                 po_obs_rows = (
                     conn.execute(
@@ -242,16 +252,22 @@ def run_pipeline(
             # Preprocess every SKU -> optional censor correction -> IQR cap
             preprocessed_by_pid: dict[int, pd.DataFrame] = {}
             censor_by_pid: dict[int, CensorSummary] = {}
+            dq_by_pid: dict[int, dict] = {}
             seg_input_rows: list[dict] = []
             cutoff_90 = as_of_date - dt.timedelta(days=STATS_WINDOW_DAYS - 1)
 
             for prod in products_list:
                 pid = prod["product_id"]
                 sku_sales = sales_by_pid.get(pid, pd.DataFrame())
-                prep_df = preprocess_sku(sku_sales, as_of_date=as_of_date, sku_code=prod["sku_code"])
+                prep_df = preprocess_sku(
+                    sku_sales,
+                    as_of_date=as_of_date,
+                    sku_code=prod["sku_code"],
+                    closure_dates=closure_dates,
+                )
 
+                sku_snaps = snaps_by_pid.get(pid)
                 if use_censored:
-                    sku_snaps = snaps_by_pid.get(pid)
                     prep_df = correct_censored(prep_df, sku_snaps)
                     prep_df["qty_capped"] = cap_iqr_series(
                         prep_df["qty_adjusted"].to_numpy(dtype=float),
@@ -260,6 +276,18 @@ def run_pipeline(
                     csum = summarize_censoring(prep_df, prod["selling_price"], as_of_date)
                 else:
                     csum = CensorSummary(0, 0.0, 0.0, 0.0, False, False, False)
+
+                snaps_90 = 0
+                if sku_snaps is not None and not sku_snaps.empty:
+                    snaps_90 = int((pd.to_datetime(sku_snaps["snapshot_date"]).dt.date >= cutoff_90).sum())
+                dq_by_pid[pid] = compute_sku_data_quality(
+                    prep_df,
+                    unit_cost=float(prod["unit_cost"]),
+                    selling_price=float(prod["selling_price"]),
+                    data_status=str(prod.get("data_status") or "ACTIVE"),
+                    snapshots_count=snaps_90,
+                    as_of_date=as_of_date,
+                )
 
                 censor_by_pid[pid] = csum
                 preprocessed_by_pid[pid] = prep_df
@@ -444,6 +472,9 @@ def run_pipeline(
                         "order_cycle_days": inv.order_cycle_days,
                         "annual_cost_policy": inv.annual_cost_policy,
                         "annual_cost_baseline": inv.annual_cost_baseline,
+                        "data_quality_score": dq_by_pid[pid]["score"],
+                        "data_quality_tier": dq_by_pid[pid]["tier"],
+                        "data_quality_flags": json.dumps(dq_by_pid[pid]["flags"]),
                     }
                 )
 
@@ -519,7 +550,8 @@ def run_pipeline(
                                 lost_revenue_90d, demand_corrected, long_stockout,
                                 lead_time_mean, lead_time_std, lead_time_obs, ss_method,
                                 eoq, order_policy, order_cycle_days,
-                                annual_cost_policy, annual_cost_baseline
+                                annual_cost_policy, annual_cost_baseline,
+                                data_quality_score, data_quality_tier, data_quality_flags
                             ) VALUES (
                                 :product_id, :abc_class, :xyz_class, :total_revenue_90d, :cv_score,
                                 :avg_daily_demand, :demand_std_dev, :demand_lead_time, :demand_60d,
@@ -530,7 +562,8 @@ def run_pipeline(
                                 :lost_revenue_90d, :demand_corrected, :long_stockout,
                                 :lead_time_mean, :lead_time_std, :lead_time_obs, :ss_method,
                                 :eoq, :order_policy, :order_cycle_days,
-                                :annual_cost_policy, :annual_cost_baseline
+                                :annual_cost_policy, :annual_cost_baseline,
+                                :data_quality_score, :data_quality_tier, CAST(:data_quality_flags AS jsonb)
                             )
                             ON CONFLICT (product_id) DO UPDATE SET
                                 abc_class             = EXCLUDED.abc_class,
@@ -568,6 +601,9 @@ def run_pipeline(
                                 order_cycle_days      = EXCLUDED.order_cycle_days,
                                 annual_cost_policy    = EXCLUDED.annual_cost_policy,
                                 annual_cost_baseline  = EXCLUDED.annual_cost_baseline,
+                                data_quality_score    = EXCLUDED.data_quality_score,
+                                data_quality_tier     = EXCLUDED.data_quality_tier,
+                                data_quality_flags    = EXCLUDED.data_quality_flags,
                                 updated_at            = CURRENT_TIMESTAMP
                             """
                         ),

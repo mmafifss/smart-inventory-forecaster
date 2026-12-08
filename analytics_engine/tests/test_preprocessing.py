@@ -4,7 +4,7 @@ import datetime as dt
 
 import pandas as pd
 
-from analytics_engine.preprocessing import preprocess_sku
+from analytics_engine.preprocessing import compute_sku_data_quality, preprocess_sku
 
 
 def test_continuous_dates_and_missing_zeros() -> None:
@@ -59,3 +59,33 @@ def test_skip_cap_rules() -> None:
         skip_cap_skus={"EXEMPT-1"},
     )
     assert list(out_exempt["qty_capped"]) == list(out_exempt["qty_raw"])
+
+
+def test_closure_dates_masking_and_data_quality() -> None:
+    as_of = dt.date(2026, 12, 7)
+    df = pd.DataFrame(
+        [
+            {"sale_date": dt.date(2026, 12, 1), "quantity_sold": 10, "is_promo": False},
+            {"sale_date": dt.date(2026, 12, 2), "quantity_sold": 12, "is_promo": False},
+            {"sale_date": dt.date(2026, 12, 7), "quantity_sold": 14, "is_promo": False},
+        ]
+    )
+    closed = {dt.date(2026, 12, 4)}
+    out = preprocess_sku(df, as_of_date=as_of, sku_code="CLS-1", closure_dates=closed)
+    row_closed = out[out["date"] == dt.date(2026, 12, 4)].iloc[0]
+    assert bool(row_closed["is_closure"]) is True
+    assert float(row_closed["qty_raw"]) == 0.0
+    assert float(row_closed["qty_capped"]) == 12.0  # median of [10, 12, 14]
+
+    dq = compute_sku_data_quality(
+        out,
+        unit_cost=0.0,
+        selling_price=10.0,
+        data_status="DRAFT",
+        snapshots_count=0,
+        as_of_date=as_of,
+    )
+    assert dq["tier"] == "INSUFFICIENT"
+    assert "DRAFT_SKU" in dq["flags"]
+    assert "SHORT_HISTORY" in dq["flags"]
+    assert "PRICE_MARGIN_ANOMALY" in dq["flags"]

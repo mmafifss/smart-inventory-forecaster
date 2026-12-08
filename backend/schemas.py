@@ -98,6 +98,10 @@ class ProductItem(BaseModel):
     lost_revenue_90d: float | None = None
     demand_corrected: bool = False
     long_stockout: bool = False
+    data_status: str = "ACTIVE"
+    data_quality_score: int | None = None
+    data_quality_tier: str | None = None
+    data_quality_flags: list[str] = Field(default_factory=list)
 
 
 class ProductsResponse(BaseModel):

@@ -562,6 +562,7 @@ def plan_purchase_requisition(
             INNER JOIN inventory_analytics ia ON ia.product_id = p.product_id
             LEFT JOIN v_on_order vo ON vo.product_id = p.product_id
             WHERE p.is_active = TRUE
+              AND COALESCE(p.data_status, 'ACTIVE') = 'ACTIVE'
               AND COALESCE(ia.recommended_order_qty, 0) > 0
             """
         )
