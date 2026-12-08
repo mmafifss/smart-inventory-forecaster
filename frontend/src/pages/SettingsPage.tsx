@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Play, RotateCcw, Save } from "lucide-react";
-import { fetchSettings, resetSettings, updateSettings } from "../api/client";
+import { Play, RotateCcw, Save, UserPlus } from "lucide-react";
+import { createUser, fetchSettings, fetchUsers, resetSettings, updateSettings, updateUser } from "../api/client";
 import { useI18n } from "../i18n";
+import { useAuth } from "../lib/auth";
+import type { UserRole } from "../types/api";
 import { CardSkeleton, ErrorBanner } from "../components/Skeleton";
 
 interface Props {
@@ -13,10 +15,43 @@ interface Props {
 export function SettingsPage({ onRunPipeline, isPipelineRunning }: Props) {
   const queryClient = useQueryClient();
   const { t } = useI18n();
+  const { isAdmin } = useAuth();
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [staleHint, setStaleHint] = useState(false);
+
+  const [newUsername, setNewUsername] = useState("");
+  const [newFullName, setNewFullName] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState<UserRole>("VIEWER");
+  const [userError, setUserError] = useState<string | null>(null);
+
+  const usersQuery = useQuery({
+    queryKey: ["admin-users"],
+    queryFn: fetchUsers,
+    enabled: isAdmin,
+  });
+
+  async function handleAddUser(e: React.FormEvent) {
+    e.preventDefault();
+    setUserError(null);
+    try {
+      await createUser({
+        username: newUsername.trim(),
+        full_name: newFullName.trim(),
+        password: newPassword,
+        role: newRole,
+      });
+      setNewUsername("");
+      setNewFullName("");
+      setNewPassword("");
+      setNewRole("VIEWER");
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+    } catch (err) {
+      setUserError(err instanceof Error ? err.message : "Failed to create user");
+    }
+  }
 
   const settingsQuery = useQuery({
     queryKey: ["app-settings"],
@@ -102,16 +137,16 @@ export function SettingsPage({ onRunPipeline, isPipelineRunning }: Props) {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || !isAdmin}
               onClick={handleReset}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               {t("settings.reset")}
             </button>
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || !isAdmin}
               onClick={handleSave}
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             >
@@ -193,15 +228,27 @@ export function SettingsPage({ onRunPipeline, isPipelineRunning }: Props) {
                             <option value="EOQ">EOQ</option>
                             <option value="COVERAGE">COVERAGE</option>
                           </select>
+                        ) : key === "alert_webhook_url" ? (
+                          <input
+                            type="url"
+                            placeholder="https://hooks.example.com/..."
+                            value={String(val ?? "")}
+                            disabled={!isAdmin}
+                            onChange={(e) =>
+                              setDraft((prev) => ({ ...prev, [key]: e.target.value }))
+                            }
+                            className="w-64 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800"
+                          />
                         ) : (
                           <input
                             type="number"
                             step="0.01"
                             value={Number(val ?? 0)}
+                            disabled={!isAdmin}
                             onChange={(e) =>
                               setDraft((prev) => ({ ...prev, [key]: Number(e.target.value) }))
                             }
-                            className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-right dark:border-slate-700 dark:bg-slate-800"
+                            className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-right disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800"
                           />
                         )}
                       </div>
@@ -212,6 +259,117 @@ export function SettingsPage({ onRunPipeline, isPipelineRunning }: Props) {
             );
           })}
         </div>
+
+        {isAdmin && (
+          <div className="mt-6 border-t border-slate-200 pt-5 dark:border-slate-800">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {t("users.tabTitle")}
+            </h3>
+            {userError && (
+              <div className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                {userError}
+              </div>
+            )}
+            <form onSubmit={handleAddUser} className="mt-3 flex flex-wrap items-end gap-2 text-xs">
+              <input
+                type="text"
+                required
+                placeholder={t("auth.username")}
+                value={newUsername}
+                onChange={(e) => setNewUsername(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+              />
+              <input
+                type="text"
+                required
+                placeholder={t("users.fullName")}
+                value={newFullName}
+                onChange={(e) => setNewFullName(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+              />
+              <input
+                type="password"
+                required
+                minLength={6}
+                placeholder={t("auth.password")}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+              />
+              <select
+                value={newRole}
+                onChange={(e) => setNewRole(e.target.value as UserRole)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+              >
+                <option value="VIEWER">VIEWER</option>
+                <option value="BUYER">BUYER</option>
+                <option value="ADMIN">ADMIN</option>
+              </select>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-700"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                {t("users.addUser")}
+              </button>
+            </form>
+
+            <div className="mt-3 overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-xs dark:divide-slate-800">
+                <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+                  <tr>
+                    <th className="px-3 py-2">{t("auth.username")}</th>
+                    <th className="px-3 py-2">{t("users.fullName")}</th>
+                    <th className="px-3 py-2">{t("users.role")}</th>
+                    <th className="px-3 py-2">{t("users.status")}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {(usersQuery.data ?? []).map((u) => (
+                    <tr key={u.user_id ?? u.username}>
+                      <td className="px-3 py-2 font-mono font-semibold">{u.username}</td>
+                      <td className="px-3 py-2">{u.full_name}</td>
+                      <td className="px-3 py-2">
+                        <select
+                          value={u.role}
+                          disabled={u.user_id === null}
+                          onChange={async (e) => {
+                            if (u.user_id === null) return;
+                            await updateUser(u.user_id, { role: e.target.value as UserRole });
+                            queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+                          }}
+                          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+                        >
+                          <option value="VIEWER">VIEWER</option>
+                          <option value="BUYER">BUYER</option>
+                          <option value="ADMIN">ADMIN</option>
+                        </select>
+                      </td>
+                      <td className="px-3 py-2">
+                        <button
+                          type="button"
+                          disabled={u.user_id === null}
+                          onClick={async () => {
+                            if (u.user_id === null) return;
+                            await updateUser(u.user_id, { is_active: !u.is_active });
+                            queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+                          }}
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            u.is_active
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                          }`}
+                        >
+                          {u.is_active ? "Active" : "Inactive"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

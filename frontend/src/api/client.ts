@@ -1,9 +1,14 @@
 import type {
+  AlertAckAllResponse,
+  AlertItem,
+  AlertListResponse,
+  AuditLogListResponse,
   CategoryOut,
   DashboardSummary,
   DemandAdjustmentPoint,
   FeatureFlags,
   ImportSummaryResponse,
+  LoginResponse,
   PipelineAccuracyItem,
   PipelineRunListResponse,
   PipelineRunResponse,
@@ -19,6 +24,10 @@ import type {
   SettingsUpdateResponse,
   SimulateRequest,
   SimulateResponse,
+  SupplierOut,
+  SupplierScorecardItem,
+  UserOut,
+  UserRole,
 } from "../types/api";
 
 export class ApiError extends Error {
@@ -29,9 +38,25 @@ export class ApiError extends Error {
   }
 }
 
+export const TOKEN_STORAGE_KEY = "sdife_token";
+
+export function getAuthHeaders(): Record<string, string> {
+  const token = typeof window !== "undefined" ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const headers = new Headers(init?.headers);
+  const auth = getAuthHeaders();
+  if (auth.Authorization && !headers.has("Authorization")) {
+    headers.set("Authorization", auth.Authorization);
+  }
+  const res = await fetch(url, { ...init, headers });
   if (!res.ok) {
+    if (res.status === 401 && !url.includes("/api/auth/login") && typeof window !== "undefined") {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      window.dispatchEvent(new Event("sdife:unauthorized"));
+    }
     let detail = `HTTP ${res.status}`;
     try {
       const body = await res.json();
@@ -48,6 +73,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export interface ProductQueryParams {
   category?: string;
+  supplier_id?: number;
   risk_status?: string;
   abc_class?: string;
   xyz_class?: string;
@@ -263,14 +289,134 @@ export async function uploadImportCsv(
   form.append("file", file);
   const res = await fetch(`/api/imports/${kind}?dry_run=${dryRun}`, {
     method: "POST",
+    headers: getAuthHeaders(),
     body: form,
   });
   const body = (await res.json()) as ImportSummaryResponse | { detail?: string };
   if (!res.ok) {
+    if (res.status === 401 && typeof window !== "undefined") {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      window.dispatchEvent(new Event("sdife:unauthorized"));
+    }
     if ("errors" in body && Array.isArray(body.errors)) {
       return body as ImportSummaryResponse;
     }
     throw new ApiError(res.status, (body as { detail?: string })?.detail || `HTTP ${res.status}`);
   }
   return body as ImportSummaryResponse;
+}
+
+// --- Auth & Users (Phase 4) ---
+export function loginUser(username: string, password: string): Promise<LoginResponse> {
+  return requestJson<LoginResponse>("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export function fetchCurrentUser(): Promise<UserOut> {
+  return requestJson<UserOut>("/api/auth/me");
+}
+
+export function fetchUsers(): Promise<UserOut[]> {
+  return requestJson<UserOut[]>("/api/admin/users");
+}
+
+export function createUser(body: {
+  username: string;
+  full_name: string;
+  password: string;
+  role: UserRole;
+}): Promise<UserOut> {
+  return requestJson<UserOut>("/api/admin/users", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateUser(
+  userId: number,
+  body: { full_name?: string; role?: UserRole; is_active?: boolean; password?: string }
+): Promise<UserOut> {
+  return requestJson<UserOut>(`/api/admin/users/${userId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+// --- Alerts & Audit Logs (Phase 4) ---
+export function fetchAlerts(unreadOnly = false, page = 1, pageSize = 25): Promise<AlertListResponse> {
+  return requestJson<AlertListResponse>(
+    `/api/alerts?unread_only=${unreadOnly}&page=${page}&page_size=${pageSize}`
+  );
+}
+
+export function acknowledgeAlert(alertId: number): Promise<AlertItem> {
+  return requestJson<AlertItem>(`/api/alerts/${alertId}/ack`, { method: "POST" });
+}
+
+export function acknowledgeAllAlerts(): Promise<AlertAckAllResponse> {
+  return requestJson<AlertAckAllResponse>("/api/alerts/ack-all", { method: "POST" });
+}
+
+export function fetchAuditLogs(params: {
+  actor?: string;
+  action?: string;
+  entity_type?: string;
+  page?: number;
+  page_size?: number;
+} = {}): Promise<AuditLogListResponse> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+  });
+  return requestJson<AuditLogListResponse>(`/api/audit-logs?${qs.toString()}`);
+}
+
+// --- Suppliers & Scorecard (Phase 4) ---
+export function fetchSuppliers(includeInactive = false): Promise<SupplierOut[]> {
+  return requestJson<SupplierOut[]>(`/api/master/suppliers?include_inactive=${includeInactive}`);
+}
+
+export function createSupplier(body: {
+  supplier_code: string;
+  supplier_name: string;
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  default_lead_time_days: number;
+}): Promise<SupplierOut> {
+  return requestJson<SupplierOut>("/api/master/suppliers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateSupplier(
+  supplierId: number,
+  body: {
+    supplier_code?: string;
+    supplier_name?: string;
+    contact_email?: string | null;
+    contact_phone?: string | null;
+    default_lead_time_days?: number;
+    is_active?: boolean;
+  }
+): Promise<SupplierOut> {
+  return requestJson<SupplierOut>(`/api/master/suppliers/${supplierId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteSupplier(supplierId: number): Promise<SupplierOut> {
+  return requestJson<SupplierOut>(`/api/master/suppliers/${supplierId}`, { method: "DELETE" });
+}
+
+export function fetchSupplierScorecard(): Promise<SupplierScorecardItem[]> {
+  return requestJson<SupplierScorecardItem[]>("/api/suppliers/scorecard");
 }

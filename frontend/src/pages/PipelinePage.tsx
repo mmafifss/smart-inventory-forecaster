@@ -1,13 +1,28 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchPipelineAccuracy, fetchPipelineRuns } from "../api/client";
+import { fetchAuditLogs, fetchPipelineAccuracy, fetchPipelineRuns } from "../api/client";
 import { useI18n } from "../i18n";
+import { useAuth } from "../lib/auth";
 import { CardSkeleton, ErrorBanner } from "../components/Skeleton";
 
 export function PipelinePage() {
   const { t } = useI18n();
+  const { isAdmin } = useAuth();
   const [modelFilter, setModelFilter] = useState("");
   const [abcFilter, setAbcFilter] = useState("");
+  const [auditActionFilter, setAuditActionFilter] = useState("");
+  const [auditPage, setAuditPage] = useState(1);
+
+  const auditQuery = useQuery({
+    queryKey: ["audit-logs", auditActionFilter, auditPage],
+    queryFn: () =>
+      fetchAuditLogs({
+        action: auditActionFilter || undefined,
+        page: auditPage,
+        page_size: 15,
+      }),
+    enabled: isAdmin,
+  });
 
   const runsQuery = useQuery({
     queryKey: ["pipeline-runs-list"],
@@ -207,6 +222,96 @@ export function PipelinePage() {
               </tbody>
             </table>
           </div>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            {t("audit.title")}
+          </h2>
+          {isAdmin && (
+            <input
+              type="text"
+              placeholder={`${t("audit.action")} (e.g. PO_CREATE)`}
+              value={auditActionFilter}
+              onChange={(e) => {
+                setAuditActionFilter(e.target.value.toUpperCase());
+                setAuditPage(1);
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
+            />
+          )}
+        </div>
+
+        {!isAdmin ? (
+          <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{t("audit.adminOnly")}</p>
+        ) : auditQuery.isLoading ? (
+          <div className="mt-3">
+            <CardSkeleton className="h-32" />
+          </div>
+        ) : auditQuery.isError ? (
+          <div className="mt-3">
+            <ErrorBanner message="Failed to load audit logs." onRetry={() => auditQuery.refetch()} />
+          </div>
+        ) : (
+          <>
+            <div className="mt-3 overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-xs dark:divide-slate-800">
+                <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+                  <tr>
+                    <th className="px-3 py-2">{t("audit.timestamp")}</th>
+                    <th className="px-3 py-2">{t("audit.actor")}</th>
+                    <th className="px-3 py-2">{t("audit.action")}</th>
+                    <th className="px-3 py-2">{t("audit.entity")}</th>
+                    <th className="px-3 py-2">{t("audit.details")}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {(auditQuery.data?.items ?? []).map((log) => (
+                    <tr key={log.audit_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                      <td className="px-3 py-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        {log.created_at ? new Date(log.created_at).toLocaleString() : "—"}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className="font-medium">{log.actor_username}</span>{" "}
+                        <span className="rounded bg-slate-100 px-1 py-0.5 text-[10px] dark:bg-slate-800">
+                          {log.actor_role}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 font-mono font-semibold">{log.action}</td>
+                      <td className="px-3 py-2">
+                        {log.entity_type}
+                        {log.entity_id ? ` #${log.entity_id}` : ""}
+                      </td>
+                      <td className="max-w-xs truncate px-3 py-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        {log.payload_json ? JSON.stringify(log.payload_json) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-3 flex items-center justify-end gap-2 text-xs">
+              <button
+                type="button"
+                disabled={auditPage <= 1}
+                onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                className="rounded border border-slate-300 px-2.5 py-1 disabled:opacity-40 dark:border-slate-700"
+              >
+                Prev
+              </button>
+              <span className="text-slate-500 dark:text-slate-400">Page {auditPage}</span>
+              <button
+                type="button"
+                disabled={(auditQuery.data?.items.length ?? 0) < 15}
+                onClick={() => setAuditPage((p) => p + 1)}
+                className="rounded border border-slate-300 px-2.5 py-1 disabled:opacity-40 dark:border-slate-700"
+              >
+                Next
+              </button>
+            </div>
+          </>
         )}
       </div>
     </div>

@@ -20,6 +20,7 @@ export interface FeatureFlags {
   order_policy: "COVERAGE" | "EOQ";
   currency_code?: string;
   default_locale?: "en" | "id";
+  auth_enabled?: boolean;
 }
 
 export interface DashboardSummary {
@@ -49,6 +50,8 @@ export interface ProductItem {
   product_name: string;
   category: string;
   category_id?: number | null;
+  supplier_id?: number | null;
+  supplier_name?: string | null;
   is_active?: boolean;
   unit_cost: number;
   selling_price: number;
@@ -328,4 +331,94 @@ export interface ImportSummaryResponse {
   rows_failed: number;
   errors: ImportErrorItem[];
   analytics_stale: boolean;
+}
+
+export type UserRole = "ADMIN" | "BUYER" | "VIEWER";
+
+export interface UserOut {
+  user_id: number | null;
+  username: string;
+  full_name: string;
+  role: UserRole;
+  is_active: boolean;
+  created_at: string | null;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: string;
+  user: UserOut;
+}
+
+export interface AlertItem {
+  alert_id: number;
+  alert_type: "CRITICAL_STOCKOUT" | "LONG_STOCKOUT" | "OVERDUE_PO";
+  severity: "HIGH" | "MEDIUM";
+  dedupe_key: string;
+  product_id: number | null;
+  po_id: number | null;
+  title: string;
+  message: string;
+  is_read: boolean;
+  acknowledged_by: string | null;
+  acknowledged_at: string | null;
+  created_at: string | null;
+}
+
+export interface AlertListResponse {
+  items: AlertItem[];
+  total: number;
+  unread_count: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AlertAckAllResponse {
+  acknowledged_count: number;
+}
+
+export interface AuditLogItem {
+  audit_id: number;
+  actor_username: string;
+  actor_role: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  payload_json: Record<string, unknown> | unknown[] | null;
+  created_at: string | null;
+}
+
+export interface AuditLogListResponse {
+  items: AuditLogItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface SupplierOut {
+  supplier_id: number;
+  supplier_code: string;
+  supplier_name: string;
+  contact_email: string | null;
+  contact_phone: string | null;
+  default_lead_time_days: number;
+  is_active: boolean;
+  created_at: string | null;
+  sku_count: number;
+}
+
+export interface SupplierScorecardItem {
+  supplier_id: number;
+  supplier_code: string;
+  supplier_name: string;
+  default_lead_time_days: number;
+  active_sku_count: number;
+  total_received_pos: number;
+  open_pos: number;
+  on_time_rate_pct: number | null;
+  in_full_rate_pct: number | null;
+  otif_rate_pct: number | null;
+  avg_delay_days: number | null;
+  avg_actual_lead_time: number | null;
+  total_spend: number;
 }

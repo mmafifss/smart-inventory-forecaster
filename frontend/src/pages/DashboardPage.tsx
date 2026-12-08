@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Monitor, Moon, Sun } from "lucide-react";
+import { BarChart3, Bell, LogOut, Monitor, Moon, Sun } from "lucide-react";
 import { useI18n } from "../i18n";
+import { useAuth } from "../lib/auth";
 import { useTheme, type ThemeMode } from "../lib/theme";
 import {
   ApiError,
+  fetchAlerts,
   fetchCategories,
   fetchDashboardSummary,
   fetchDemandAdjustment,
@@ -16,6 +18,7 @@ import {
   triggerPipelineRun,
 } from "../api/client";
 import { AbcXyzMatrix } from "../components/AbcXyzMatrix";
+import AlertsDrawer from "../components/AlertsDrawer";
 import { ForecastChart } from "../components/ForecastChart";
 import { KpiCards } from "../components/KpiCards";
 import { LeadTimePanel } from "../components/LeadTimePanel";
@@ -32,10 +35,24 @@ type ActiveView = "dashboard" | "purchase-orders" | "master-data" | "pipeline" |
 export function DashboardPage() {
   const queryClient = useQueryClient();
   const { t, locale, setLocale } = useI18n();
+  const { authEnabled, user, role, logout } = useAuth();
   const { mode, setMode } = useTheme();
 
   const [activeView, setActiveView] = useState<ActiveView>("dashboard");
   const [plannerOpen, setPlannerOpen] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [unreadAlerts, setUnreadAlerts] = useState(0);
+
+  const alertsBadgeQuery = useQuery({
+    queryKey: ["alerts-unread-badge"],
+    queryFn: () => fetchAlerts(true, 1, 1),
+  });
+
+  useEffect(() => {
+    if (alertsBadgeQuery.data) {
+      setUnreadAlerts(alertsBadgeQuery.data.unread_count);
+    }
+  }, [alertsBadgeQuery.data]);
 
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
   const [selectedMatrixCell, setSelectedMatrixCell] = useState<string | null>(null);
@@ -307,9 +324,48 @@ export function DashboardPage() {
               )}
               <span className="hidden sm:inline">{t(`theme.${mode}`)}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setAlertsOpen(true)}
+              aria-label={t("alerts.title")}
+              className="relative inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadAlerts > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
+                  {unreadAlerts > 99 ? "99+" : unreadAlerts}
+                </span>
+              )}
+            </button>
+
+            {authEnabled && user && (
+              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800">
+                <span className="font-medium text-slate-800 dark:text-slate-200">
+                  {user.username}
+                </span>
+                <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                  {role}
+                </span>
+                <button
+                  type="button"
+                  onClick={logout}
+                  title={t("auth.signOut")}
+                  className="ml-1 text-slate-500 hover:text-red-600 dark:text-slate-400"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </header>
+
+      <AlertsDrawer
+        open={alertsOpen}
+        onClose={() => setAlertsOpen(false)}
+        onUnreadChange={(cnt) => setUnreadAlerts(cnt)}
+      />
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
         {toast && (

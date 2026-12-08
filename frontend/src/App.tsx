@@ -1,7 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { fetchFeatureFlags } from "./api/client";
 import { I18nProvider } from "./i18n";
+import { AuthProvider, useAuth } from "./lib/auth";
 import { ThemeProvider } from "./lib/theme";
 import { DashboardPage } from "./pages/DashboardPage";
+import LoginPage from "./pages/LoginPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -12,12 +15,40 @@ const queryClient = new QueryClient({
   },
 });
 
+function AuthGate() {
+  const { authEnabled, loading, user } = useAuth();
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-500">
+        Loading...
+      </div>
+    );
+  }
+  if (authEnabled && !user) {
+    return <LoginPage />;
+  }
+  return <DashboardPage />;
+}
+
+function AppWithFeatures() {
+  const { data: features } = useQuery({
+    queryKey: ["feature-flags"],
+    queryFn: fetchFeatureFlags,
+  });
+
+  return (
+    <AuthProvider features={features ?? null}>
+      <AuthGate />
+    </AuthProvider>
+  );
+}
+
 export default function App() {
   return (
     <ThemeProvider>
       <I18nProvider>
         <QueryClientProvider client={queryClient}>
-          <DashboardPage />
+          <AppWithFeatures />
         </QueryClientProvider>
       </I18nProvider>
     </ThemeProvider>
