@@ -567,6 +567,56 @@ def seed_database(if_empty: bool = False, reset: bool = False, phase2: bool = Fa
             po_rows,
         )
 
+        # Backfill Phase 3/4 foreign keys if those tables already exist
+        if conn.execute(text("SELECT to_regclass('public.categories')")).scalar_one() is not None:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO categories (code, name)
+                    SELECT DISTINCT UPPER(LEFT(REGEXP_REPLACE(category, '[^A-Za-z0-9]', '', 'g'), 10)), category
+                    FROM products
+                    ON CONFLICT (name) DO NOTHING
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    UPDATE products p
+                    SET category_id = c.category_id
+                    FROM categories c
+                    WHERE p.category = c.name AND p.category_id IS NULL
+                    """
+                )
+            )
+        if conn.execute(text("SELECT to_regclass('public.suppliers')")).scalar_one() is not None:
+            conn.execute(
+                text(
+                    """
+                    UPDATE products p
+                    SET supplier_id = s.supplier_id
+                    FROM suppliers s
+                    WHERE p.supplier_id IS NULL
+                      AND (
+                        (p.sku_code LIKE 'ELC-%' AND s.supplier_code = 'SUP-ELC') OR
+                        (p.sku_code LIKE 'FSH-%' AND s.supplier_code = 'SUP-FSH') OR
+                        (p.sku_code LIKE 'FMC-%' AND s.supplier_code = 'SUP-FMC') OR
+                        (p.sku_code LIKE 'HME-%' AND s.supplier_code = 'SUP-HME')
+                      )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    UPDATE purchase_orders po
+                    SET supplier_id = p.supplier_id
+                    FROM products p
+                    WHERE po.product_id = p.product_id AND po.supplier_id IS NULL
+                    """
+                )
+            )
+
     truth_path = Path(__file__).resolve().parent / "seed_truth.csv"
     with truth_path.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=["product_id", "date", "true_demand"])

@@ -153,12 +153,21 @@ docker compose up --build
 - **CSV Import:** Upload `products.csv` (`sku_code, product_name, category, unit_cost, selling_price, current_stock, lead_time_days, min_order_qty`) or `daily_sales.csv` (`sku_code, sale_date, quantity_sold`, optional `revenue, is_promo, end_stock`) with `dry_run` preview and atomic row-level validation.
 - **Dark Theme & i18n:** `light` / `dark` / `system` theme toggle (Tailwind `class` mode + Recharts theming) and live `EN | ID` language switcher with runtime `Intl.NumberFormat` currency formatting.
 
+## Phase 4 Features (Multi-User Governance, Suppliers & Alerts)
+
+- **Master Suppliers & OTIF Scorecard:** Manage suppliers (`suppliers`), link SKUs/POs via `supplier_id`, filter `RestockTable` and `PurchaseOrdersPage` by supplier, and inspect On-Time, In-Full, OTIF %, average delay, and total spend on `MasterDataPage → Supplier Scorecard`.
+- **JWT Auth & RBAC (`ENABLE_AUTH`):** Set `ENABLE_AUTH=true` in `.env` to require Bearer JWT authentication (`POST /api/auth/login`, `GET /api/auth/me`). Default `ENABLE_AUTH=false` preserves zero-friction open local access.
+  - **Roles:** `VIEWER` (read-only + What-If/PR simulation), `BUYER` (PO lifecycle, pipeline run, master data & CSV imports, alert ack), `ADMIN` (full access + `/api/settings*`, `/api/audit-logs`, `/api/admin/users*`).
+  - **Demo Accounts:** `admin / admin123` (`ADMIN`), `buyer / buyer123` (`BUYER`), `viewer / viewer123` (`VIEWER`).
+- **Audit Logs & Alert Center:** Every mutating API writes an `audit_logs` record (`PipelinePage → Audit Log` for `ADMIN`). Pipeline runs emit deduplicated `CRITICAL_STOCKOUT`, `LONG_STOCKOUT`, and `OVERDUE_PO` alerts (`AlertsDrawer` in the header + optional best-effort `alert_webhook_url` POST).
+
 ## Testing
 
 ```bash
 pytest analytics_engine
 pytest backend
 cd frontend && npm run lint && npm run build
+bash scripts/smoke_phase4.sh http://localhost:5173/api
 ```
 
 ## Known Limitations
