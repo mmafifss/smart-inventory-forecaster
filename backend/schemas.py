@@ -721,3 +721,42 @@ class TransferListResponse(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class BatchOut(BaseModel):
+    batch_id: int
+    product_id: int
+    sku_code: str
+    product_name: str
+    warehouse_id: int
+    warehouse_code: str
+    warehouse_name: str
+    lot_code: str
+    quantity: int
+    expiry_date: dt.date
+    received_date: dt.date
+    days_to_expiry: int
+    expiry_status: Literal["EXPIRED", "EXPIRING_SOON", "OK"]
+    capital_value: float
+
+
+class BatchSummaryOut(BaseModel):
+    total_active_batches: int
+    expired_batches: int
+    expiring_soon_batches: int
+    expired_units: int
+    expiring_soon_units: int
+    capital_at_expiry_risk: float
+
+
+class BatchCreateRequest(BaseModel):
+    product_id: int
+    warehouse_id: int
+    lot_code: str = Field(min_length=1, max_length=64)
+    quantity: int = Field(gt=0)
+    expiry_date: dt.date
+    received_date: dt.date | None = None
+
+
+class BatchConsumeRequest(BaseModel):
+    quantity: int = Field(gt=0)

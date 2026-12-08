@@ -134,6 +134,45 @@ def generate_alerts(conn: Connection, as_of_date: dt.date) -> int:
             }
         )
 
+    if conn.execute(text("SELECT to_regclass('public.inventory_batches')")).scalar_one() is not None:
+        warn_row = conn.execute(
+            text("SELECT value_json FROM app_settings WHERE setting_key = 'expiry_warning_days'")
+        ).scalar_one_or_none()
+        warn_days = int(warn_row) if warn_row is not None else 30
+        exp_cutoff = as_of_date + dt.timedelta(days=warn_days)
+        exp_rows = conn.execute(
+            text(
+                """
+                SELECT b.batch_id, b.product_id, b.lot_code, b.quantity, b.expiry_date,
+                       p.sku_code, p.product_name
+                FROM inventory_batches b
+                JOIN products p ON p.product_id = b.product_id
+                WHERE p.is_active = TRUE
+                  AND b.quantity > 0
+                  AND b.expiry_date <= :cutoff
+                """
+            ),
+            {"cutoff": exp_cutoff},
+        ).mappings().all()
+        for r in exp_rows:
+            bid = int(r["batch_id"])
+            days_left = (r["expiry_date"] - as_of_date).days
+            sev = "HIGH" if days_left <= 7 else "MEDIUM"
+            candidates.append(
+                {
+                    "alert_type": "EXPIRING_SOON",
+                    "severity": sev,
+                    "dedupe_key": f"EXPIRING:{bid}:{as_of_date.isoformat()}",
+                    "product_id": int(r["product_id"]),
+                    "po_id": None,
+                    "title": f"Batch {r['lot_code']} expiring ({r['sku_code']})",
+                    "message": (
+                        f"{int(r['quantity'])} units of {r['product_name']} (lot {r['lot_code']}) "
+                        f"expire on {r['expiry_date']} ({days_left}d)."
+                    ),
+                }
+            )
+
     inserted: list[dict] = []
     for item in candidates:
         res = conn.execute(
