@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import logging
 import sys
 import time
@@ -17,6 +18,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from analytics_engine import config as cfg
+from analytics_engine.censoring import CensorSummary, correct_censored, summarize_censoring
 from analytics_engine.config import (
     DATABASE_URL,
     FORECAST_HORIZON_DAYS,
@@ -25,7 +28,7 @@ from analytics_engine.config import (
 )
 from analytics_engine.forecaster import ForecastResult, forecast_sku
 from analytics_engine.inventory_math import compute_all
-from analytics_engine.preprocessing import preprocess_sku
+from analytics_engine.preprocessing import cap_iqr_series, preprocess_sku
 from analytics_engine.segmentation import segment_skus
 
 logging.basicConfig(
@@ -41,8 +44,28 @@ class PipelineAlreadyRunningError(RuntimeError):
     """Raised when Postgres advisory lock cannot be acquired."""
 
 
-def run_pipeline(run_id: int | None = None) -> int:
+def run_pipeline(
+    run_id: int | None = None,
+    *,
+    enable_censored: bool | None = None,
+    enable_lt_var: bool | None = None,
+    enable_po_table: bool | None = None,
+    order_policy: str | None = None,
+) -> int:
     """Execute the full forecasting & inventory analytics pipeline."""
+    use_censored = cfg.ENABLE_CENSORED_CORRECTION if enable_censored is None else enable_censored
+    use_lt_var = cfg.ENABLE_LT_VARIABILITY if enable_lt_var is None else enable_lt_var
+    use_po_table = cfg.ENABLE_PO_TABLE if enable_po_table is None else enable_po_table
+    active_policy = (cfg.ORDER_POLICY if order_policy is None else order_policy).upper()
+    flags_payload = json.dumps(
+        {
+            "censored_correction": use_censored,
+            "lt_variability": use_lt_var,
+            "po_table": use_po_table,
+            "order_policy": active_policy,
+        }
+    )
+
     start_ts = time.monotonic()
     engine = create_engine(DATABASE_URL)
 
@@ -59,12 +82,17 @@ def run_pipeline(run_id: int | None = None) -> int:
         with engine.begin() as conn:
             if run_id is None:
                 run_id = conn.execute(
-                    text("INSERT INTO pipeline_runs (status) VALUES ('RUNNING') RETURNING run_id")
+                    text(
+                        "INSERT INTO pipeline_runs (status, feature_flags) VALUES ('RUNNING', CAST(:ff AS JSONB)) RETURNING run_id"
+                    ),
+                    {"ff": flags_payload},
                 ).scalar_one()
             else:
                 conn.execute(
-                    text("UPDATE pipeline_runs SET status = 'RUNNING', started_at = CURRENT_TIMESTAMP WHERE run_id = :rid"),
-                    {"rid": run_id},
+                    text(
+                        "UPDATE pipeline_runs SET status = 'RUNNING', started_at = CURRENT_TIMESTAMP, feature_flags = CAST(:ff AS JSONB) WHERE run_id = :rid"
+                    ),
+                    {"rid": run_id, "ff": flags_payload},
                 )
 
         try:
@@ -98,6 +126,22 @@ def run_pipeline(run_id: int | None = None) -> int:
                     {"start_date": window_start, "as_of_date": as_of_date},
                 ).mappings().all()
 
+                snapshots_rows = (
+                    conn.execute(
+                        text(
+                            """
+                            SELECT product_id, snapshot_date, end_stock
+                            FROM inventory_snapshots
+                            WHERE snapshot_date >= :start_date AND snapshot_date <= :as_of_date
+                            ORDER BY product_id, snapshot_date
+                            """
+                        ),
+                        {"start_date": window_start, "as_of_date": as_of_date},
+                    ).mappings().all()
+                    if use_censored
+                    else []
+                )
+
             products_list = [
                 {
                     **dict(r),
@@ -119,8 +163,16 @@ def run_pipeline(run_id: int | None = None) -> int:
                 else {}
             )
 
-            # Preprocess every SKU and prepare 90-day raw stats for ABC-XYZ segmentation
+            snaps_df = pd.DataFrame([dict(r) for r in snapshots_rows])
+            snaps_by_pid: dict[int, pd.DataFrame] = (
+                {pid: grp for pid, grp in snaps_df.groupby("product_id")}
+                if not snaps_df.empty
+                else {}
+            )
+
+            # Preprocess every SKU -> optional censor correction -> IQR cap
             preprocessed_by_pid: dict[int, pd.DataFrame] = {}
+            censor_by_pid: dict[int, CensorSummary] = {}
             seg_input_rows: list[dict] = []
             cutoff_90 = as_of_date - dt.timedelta(days=STATS_WINDOW_DAYS - 1)
 
@@ -128,11 +180,25 @@ def run_pipeline(run_id: int | None = None) -> int:
                 pid = prod["product_id"]
                 sku_sales = sales_by_pid.get(pid, pd.DataFrame())
                 prep_df = preprocess_sku(sku_sales, as_of_date=as_of_date, sku_code=prod["sku_code"])
+
+                if use_censored:
+                    sku_snaps = snaps_by_pid.get(pid)
+                    prep_df = correct_censored(prep_df, sku_snaps)
+                    prep_df["qty_capped"] = cap_iqr_series(
+                        prep_df["qty_adjusted"].to_numpy(dtype=float),
+                        sku_code=prod["sku_code"],
+                    )
+                    csum = summarize_censoring(prep_df, prod["selling_price"], as_of_date)
+                else:
+                    csum = CensorSummary(0, 0.0, 0.0, 0.0, False, False, False)
+
+                censor_by_pid[pid] = csum
                 preprocessed_by_pid[pid] = prep_df
 
-                # 90-day raw quantities (zero days included)
+                # 90-day quantities (adjusted if Feature A is on, else raw)
                 mask_90 = prep_df["date"] >= cutoff_90
-                qty_90d = prep_df.loc[mask_90, "qty_raw"].to_numpy(dtype=float)
+                q_col = "qty_adjusted" if use_censored else "qty_raw"
+                qty_90d = prep_df.loc[mask_90, q_col].to_numpy(dtype=float)
 
                 if not sku_sales.empty:
                     rev_90d = float(
@@ -143,6 +209,8 @@ def run_pipeline(run_id: int | None = None) -> int:
                     )
                 else:
                     rev_90d = 0.0
+                if use_censored:
+                    rev_90d += csum.lost_revenue_90d
 
                 seg_input_rows.append(
                     {
@@ -212,15 +280,18 @@ def run_pipeline(run_id: int | None = None) -> int:
                     sigma_daily=sigma_daily,
                     abc_class=abc_class,
                 )
+                csum = censor_by_pid[pid]
+                final_low_conf = fc.low_confidence or csum.low_confidence
 
                 logger.info(
-                    "%s | %s%s | model=%s | MAPE=%.2f%% | WAPE=%.2f%% | risk=%s | order=%d",
+                    "%s | %s%s | model=%s | MAPE=%.2f%% | WAPE=%.2f%% | cens=%.1f%% | risk=%s | order=%d",
                     sku_code,
                     abc_class,
                     xyz_class,
                     fc.model_used,
                     fc.mape,
                     fc.wape,
+                    csum.censored_pct_90d,
                     inv.risk_status,
                     inv.recommended_order_qty,
                 )
@@ -245,9 +316,15 @@ def run_pipeline(run_id: int | None = None) -> int:
                         "model_mape": fc.mape,
                         "model_wape": fc.wape,
                         "baseline_mape": fc.baseline_mape,
-                        "low_confidence": fc.low_confidence,
+                        "low_confidence": final_low_conf,
                         "as_of_date": as_of_date,
                         "run_id": run_id,
+                        "censored_days_90d": csum.censored_days_90d,
+                        "censored_pct_90d": csum.censored_pct_90d,
+                        "lost_units_90d": csum.lost_units_90d,
+                        "lost_revenue_90d": csum.lost_revenue_90d,
+                        "demand_corrected": csum.demand_corrected,
+                        "long_stockout": csum.long_stockout,
                     }
                 )
 
@@ -318,13 +395,17 @@ def run_pipeline(run_id: int | None = None) -> int:
                                 avg_daily_demand, demand_std_dev, demand_lead_time, demand_60d,
                                 safety_stock, reorder_point, recommended_order_qty,
                                 days_until_stockout, risk_status, model_used, model_mape,
-                                model_wape, baseline_mape, low_confidence, as_of_date, run_id
+                                model_wape, baseline_mape, low_confidence, as_of_date, run_id,
+                                censored_days_90d, censored_pct_90d, lost_units_90d,
+                                lost_revenue_90d, demand_corrected, long_stockout
                             ) VALUES (
                                 :product_id, :abc_class, :xyz_class, :total_revenue_90d, :cv_score,
                                 :avg_daily_demand, :demand_std_dev, :demand_lead_time, :demand_60d,
                                 :safety_stock, :reorder_point, :recommended_order_qty,
                                 :days_until_stockout, :risk_status, :model_used, :model_mape,
-                                :model_wape, :baseline_mape, :low_confidence, :as_of_date, :run_id
+                                :model_wape, :baseline_mape, :low_confidence, :as_of_date, :run_id,
+                                :censored_days_90d, :censored_pct_90d, :lost_units_90d,
+                                :lost_revenue_90d, :demand_corrected, :long_stockout
                             )
                             ON CONFLICT (product_id) DO UPDATE SET
                                 abc_class             = EXCLUDED.abc_class,
@@ -347,6 +428,12 @@ def run_pipeline(run_id: int | None = None) -> int:
                                 low_confidence        = EXCLUDED.low_confidence,
                                 as_of_date            = EXCLUDED.as_of_date,
                                 run_id                = EXCLUDED.run_id,
+                                censored_days_90d     = EXCLUDED.censored_days_90d,
+                                censored_pct_90d      = EXCLUDED.censored_pct_90d,
+                                lost_units_90d        = EXCLUDED.lost_units_90d,
+                                lost_revenue_90d      = EXCLUDED.lost_revenue_90d,
+                                demand_corrected      = EXCLUDED.demand_corrected,
+                                long_stockout         = EXCLUDED.long_stockout,
                                 updated_at            = CURRENT_TIMESTAMP
                             """
                         ),

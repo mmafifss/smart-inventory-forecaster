@@ -46,14 +46,24 @@ def _calc_wape(actual: np.ndarray, forecast: np.ndarray) -> float:
     return float(100.0 * np.sum(np.abs(actual - forecast)) / denom)
 
 
-def _naive_seasonal_mape(qty_raw: np.ndarray, holdout: int, period: int = SEASONAL_PERIODS) -> float:
-    actual = qty_raw[-holdout:]
-    n = len(qty_raw)
+def _naive_seasonal_mape(
+    qty_actual: np.ndarray,
+    holdout: int,
+    period: int = SEASONAL_PERIODS,
+    uncensored_mask: np.ndarray | None = None,
+) -> float:
+    actual = qty_actual[-holdout:]
+    n = len(qty_actual)
     preds = np.empty(holdout, dtype=float)
     for i in range(holdout):
         target_idx = n - holdout + i
         src_idx = target_idx - period
-        preds[i] = qty_raw[src_idx] if src_idx >= 0 else float(np.mean(qty_raw[: max(n - holdout, 1)]))
+        preds[i] = qty_actual[src_idx] if src_idx >= 0 else float(np.mean(qty_actual[: max(n - holdout, 1)]))
+    if uncensored_mask is not None:
+        actual = actual[uncensored_mask]
+        preds = preds[uncensored_mask]
+    if actual.size == 0:
+        return 0.0
     return _calc_mape(actual, preds)
 
 
@@ -144,23 +154,35 @@ def forecast_sku(
     holdout: int = HOLDOUT_DAYS,
 ) -> ForecastResult:
     """Forecast SKU demand for ``horizon`` days with 14-day holdout validation."""
-    qty_raw = df["qty_raw"].to_numpy(dtype=float)
+    qty_col = "qty_adjusted" if "qty_adjusted" in df.columns else "qty_raw"
+    qty_raw = df[qty_col].to_numpy(dtype=float)
     qty_capped = df["qty_capped"].to_numpy(dtype=float)
+    censored_arr = (
+        df["censored"].to_numpy(dtype=bool)
+        if "censored" in df.columns
+        else np.zeros(len(qty_raw), dtype=bool)
+    )
 
     chosen_model, low_conf = _select_model_name(qty_raw)
 
-    # Holdout validation
+    # Holdout validation (exclude censored days from MAPE/WAPE/baseline_mape)
     if len(qty_raw) > holdout + 7:
         train_raw = qty_raw[:-holdout]
         train_capped = qty_capped[:-holdout]
         val_actual = qty_raw[-holdout:]
+        val_uncens = ~censored_arr[-holdout:]
         val_preds, _, _, _, _ = _predict_with_model(
             train_raw, train_capped, chosen_model, holdout
         )
         val_preds = np.maximum(0.0, val_preds)
-        mape = _calc_mape(val_actual, val_preds)
-        wape = _calc_wape(val_actual, val_preds)
-        baseline_mape = _naive_seasonal_mape(qty_raw, holdout)
+        if np.any(val_uncens):
+            mape = _calc_mape(val_actual[val_uncens], val_preds[val_uncens])
+            wape = _calc_wape(val_actual[val_uncens], val_preds[val_uncens])
+            baseline_mape = _naive_seasonal_mape(qty_raw, holdout, uncensored_mask=val_uncens)
+        else:
+            mape = 0.0
+            wape = 0.0
+            baseline_mape = 0.0
     else:
         mape = 0.0
         wape = 0.0

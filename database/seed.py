@@ -433,8 +433,8 @@ def seed_database(if_empty: bool = False, reset: bool = False, phase2: bool = Fa
 
                 if day_i in forced_zero_days:
                     stock = 0
-                elif idx not in stockout_sku_indices and day_i >= win_start and stock <= max(2, true_demands[day_i]):
-                    # Keep non-stockout SKUs strictly > 0 in last 90 days
+                elif day_i >= win_start and stock <= max(2, true_demands[day_i]):
+                    # Keep stock > 0 outside forced stockout episodes
                     stock += int(round(mu_est * 14))
 
                 td = true_demands[day_i]

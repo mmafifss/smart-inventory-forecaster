@@ -81,16 +81,12 @@ def preprocess_sku(
     reindexed["is_promo"] = reindexed["is_promo"].fillna(False).astype(bool)
 
     qty_raw = reindexed["quantity_sold"].to_numpy(dtype=float)
-
-    # [AN-01] IQR capping over non-zero days only
-    nonzero = qty_raw[qty_raw > 0]
-    if sku_code in skip_set or nonzero.size < 10:
-        qty_capped = qty_raw.copy()
-    else:
-        q1 = float(np.percentile(nonzero, 25))
-        q3 = float(np.percentile(nonzero, 75))
-        cap = q3 + iqr_multiplier * (q3 - q1)
-        qty_capped = np.minimum(qty_raw, cap)
+    qty_capped = cap_iqr_series(
+        qty_raw,
+        sku_code=sku_code,
+        iqr_multiplier=iqr_multiplier,
+        skip_cap_skus=skip_set,
+    )
 
     return pd.DataFrame(
         {
@@ -100,3 +96,22 @@ def preprocess_sku(
             "is_promo": reindexed["is_promo"].to_numpy(dtype=bool),
         }
     )
+
+
+def cap_iqr_series(
+    values: np.ndarray,
+    sku_code: str = "",
+    *,
+    iqr_multiplier: float = IQR_MULTIPLIER,
+    skip_cap_skus: set[str] | None = None,
+) -> np.ndarray:
+    """Apply non-zero IQR spike capping to a 1D array of quantities."""
+    skip_set = SEASONAL_SKIP_CAP_SKUS if skip_cap_skus is None else skip_cap_skus
+    arr = np.asarray(values, dtype=float)
+    nonzero = arr[arr > 0]
+    if sku_code in skip_set or nonzero.size < 10:
+        return arr.copy()
+    q1 = float(np.percentile(nonzero, 25))
+    q3 = float(np.percentile(nonzero, 75))
+    cap = q3 + iqr_multiplier * (q3 - q1)
+    return np.minimum(arr, cap)
