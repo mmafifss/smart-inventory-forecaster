@@ -592,3 +592,40 @@ class PromoEventUpdateRequest(BaseModel):
     end_date: dt.date | None = None
     uplift_pct: float | None = Field(default=None, ge=-50.0, le=300.0)
     is_active: bool | None = None
+
+
+class ExecutiveKpisOut(BaseModel):
+    total_skus: int
+    critical_count: int
+    warning_count: int
+    overstock_count: int
+    potential_lost_sales_value: float
+    overstock_capital_tied: float
+    open_po_count: int
+    open_po_value: float
+    unread_alerts_count: int
+    avg_otif_pct: float | None = None
+
+
+class ExecutiveSkuItem(BaseModel):
+    product_id: int
+    sku_code: str
+    product_name: str
+    category: str
+    current_stock: int
+    on_order_qty: int
+    days_until_stockout: int | None = None
+    recommended_order_qty: int
+    risk_status: str | None = None
+    unit_cost: float
+    tied_capital: float = 0.0
+
+
+class ExecutiveReportResponse(BaseModel):
+    generated_at: dt.datetime
+    as_of_date: dt.date | None = None
+    currency_code: str
+    kpis: ExecutiveKpisOut
+    top_critical_skus: list[ExecutiveSkuItem]
+    top_overstock_skus: list[ExecutiveSkuItem]
+    supplier_scorecard: list[SupplierScorecardItem]
