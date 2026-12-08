@@ -12,12 +12,16 @@ from sqlalchemy.orm import Session
 
 from analytics_engine import config as ae_config
 from analytics_engine.settings_loader import load_runtime_settings
-from backend import audit
+from backend import audit, metrics
 from backend.auth import ensure_default_users
 from backend.database import SessionLocal, get_db
+from backend.logging_config import configure_logging
+from backend.middleware import ObservabilityMiddleware
 from backend.routers import alerts, auth, dashboard, imports, master, pipeline, products, promo_events, purchase_orders, reports, settings, suppliers
 from backend.scheduler import scheduler_loop
 from backend.schemas import HealthResponse
+
+configure_logging()
 
 
 @asynccontextmanager
@@ -55,6 +59,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(ObservabilityMiddleware)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["health"])
@@ -92,3 +97,4 @@ app.include_router(audit.router)
 app.include_router(alerts.router)
 app.include_router(promo_events.router)
 app.include_router(reports.router)
+app.include_router(metrics.router)
