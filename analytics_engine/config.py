@@ -87,3 +87,8 @@ LT_CV_PRIOR: float = _env_float("LT_CV_PRIOR", 0.15)
 MAX_COVER_DAYS: int = _env_int("MAX_COVER_DAYS", 60)
 DEFAULT_ORDERING_COST: float = _env_float("DEFAULT_ORDERING_COST", 25.0)
 DEFAULT_HOLDING_RATE: float = _env_float("DEFAULT_HOLDING_RATE", 0.20)
+
+# [P4-CF-01] Phase 4 Auth & RBAC config
+ENABLE_AUTH: bool = _env_bool("ENABLE_AUTH", False)
+JWT_SECRET: str = os.getenv("JWT_SECRET", "change-me-in-production-sdife")
+JWT_EXPIRE_MINUTES: int = _env_int("JWT_EXPIRE_MINUTES", 480)

@@ -52,6 +52,8 @@ class ProductItem(BaseModel):
     product_name: str
     category: str
     category_id: int | None = None
+    supplier_id: int | None = None
+    supplier_name: str | None = None
     is_active: bool = True
     unit_cost: float
     selling_price: float
@@ -220,6 +222,8 @@ class PurchaseOrderCreateRequest(BaseModel):
 class PurchaseOrderOut(BaseModel):
     po_id: int
     product_id: int
+    supplier_id: int | None = None
+    supplier_name: str | None = None
     sku_code: str | None = None
     product_name: str | None = None
     order_date: dt.date
@@ -344,6 +348,7 @@ class MasterProductCreateRequest(BaseModel):
     sku_code: str = Field(min_length=1, max_length=50)
     product_name: str = Field(min_length=1, max_length=255)
     category_id: int
+    supplier_id: int | None = None
     unit_cost: float = Field(ge=0.0)
     selling_price: float = Field(ge=0.0)
     current_stock: int = Field(default=0, ge=0)
@@ -358,6 +363,7 @@ class MasterProductUpdateRequest(BaseModel):
     sku_code: str | None = Field(default=None, min_length=1, max_length=50)
     product_name: str | None = Field(default=None, min_length=1, max_length=255)
     category_id: int | None = None
+    supplier_id: int | None = None
     unit_cost: float | None = Field(default=None, ge=0.0)
     selling_price: float | None = Field(default=None, ge=0.0)
     current_stock: int | None = Field(default=None, ge=0)
@@ -408,3 +414,48 @@ class ImportSummaryResponse(BaseModel):
     rows_failed: int
     errors: list[ImportErrorItem]
     analytics_stale: bool = True
+
+
+class SupplierOut(BaseModel):
+    supplier_id: int
+    supplier_code: str
+    supplier_name: str
+    contact_email: str | None = None
+    contact_phone: str | None = None
+    default_lead_time_days: int
+    is_active: bool
+    created_at: dt.datetime | None = None
+    sku_count: int = 0
+
+
+class SupplierCreateRequest(BaseModel):
+    supplier_code: str = Field(min_length=1, max_length=30)
+    supplier_name: str = Field(min_length=1, max_length=150)
+    contact_email: str | None = None
+    contact_phone: str | None = None
+    default_lead_time_days: int = Field(default=7, ge=1, le=45)
+
+
+class SupplierUpdateRequest(BaseModel):
+    supplier_code: str | None = Field(default=None, min_length=1, max_length=30)
+    supplier_name: str | None = Field(default=None, min_length=1, max_length=150)
+    contact_email: str | None = None
+    contact_phone: str | None = None
+    default_lead_time_days: int | None = Field(default=None, ge=1, le=45)
+    is_active: bool | None = None
+
+
+class SupplierScorecardItem(BaseModel):
+    supplier_id: int
+    supplier_code: str
+    supplier_name: str
+    default_lead_time_days: int
+    active_sku_count: int
+    total_received_pos: int
+    open_pos: int
+    on_time_rate_pct: float | None = None
+    in_full_rate_pct: float | None = None
+    otif_rate_pct: float | None = None
+    avg_delay_days: float | None = None
+    avg_actual_lead_time: float | None = None
+    total_spend: float = 0.0

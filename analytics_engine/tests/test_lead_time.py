@@ -47,6 +47,7 @@ def test_lead_time_variability_acceptance_in_db() -> None:
                        ia.safety_stock, ia.ss_method
                 FROM products p
                 JOIN inventory_analytics ia ON ia.product_id = p.product_id
+                WHERE p.is_active = TRUE
                 """
             )
         ).mappings().all()

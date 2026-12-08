@@ -29,6 +29,8 @@ def _row_to_po(r: dict) -> PurchaseOrderOut:
     return PurchaseOrderOut(
         po_id=int(r["po_id"]),
         product_id=int(r["product_id"]),
+        supplier_id=int(r["supplier_id"]) if r.get("supplier_id") is not None else None,
+        supplier_name=r.get("supplier_name"),
         sku_code=r.get("sku_code"),
         product_name=r.get("product_name"),
         order_date=r["order_date"],
@@ -58,7 +60,7 @@ def create_purchase_orders(
         text(
             """
             SELECT p.product_id, p.sku_code, p.product_name, p.unit_cost,
-                   p.lead_time_days, p.min_order_qty, p.order_multiple,
+                   p.lead_time_days, p.min_order_qty, p.order_multiple, p.supplier_id,
                    ia.lead_time_mean
             FROM products p
             LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
@@ -100,16 +102,17 @@ def create_purchase_orders(
             text(
                 """
                 INSERT INTO purchase_orders (
-                    product_id, order_date, expected_date, quantity_ordered, unit_cost, status
+                    product_id, supplier_id, order_date, expected_date, quantity_ordered, unit_cost, status
                 ) VALUES (
-                    :pid, :order_date, :expected_date, :qty, :unit_cost, 'OPEN'
+                    :pid, :sup_id, :order_date, :expected_date, :qty, :unit_cost, 'OPEN'
                 )
-                RETURNING po_id, product_id, order_date, expected_date, received_date,
+                RETURNING po_id, product_id, supplier_id, order_date, expected_date, received_date,
                           quantity_ordered, quantity_received, unit_cost, status, actual_lead_time_days
                 """
             ),
             {
                 "pid": item.product_id,
+                "sup_id": prod["supplier_id"],
                 "order_date": order_date,
                 "expected_date": expected_date,
                 "qty": item.quantity,
@@ -135,11 +138,12 @@ def create_purchase_orders(
 def list_purchase_orders(
     status: str | None = None,
     product_id: int | None = None,
+    supplier_id: int | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=200),
     db: Session = Depends(get_db),
 ) -> PurchaseOrderListResponse:
-    """List purchase orders with optional status/product filters and pagination."""
+    """List purchase orders with optional status/product/supplier filters and pagination."""
     clauses: list[str] = []
     params: dict = {}
     if status:
@@ -148,6 +152,9 @@ def list_purchase_orders(
     if product_id is not None:
         clauses.append("po.product_id = :pid")
         params["pid"] = product_id
+    if supplier_id is not None:
+        clauses.append("po.supplier_id = :sid")
+        params["sid"] = supplier_id
 
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     total = int(
@@ -162,12 +169,13 @@ def list_purchase_orders(
     rows = db.execute(
         text(
             f"""
-            SELECT po.po_id, po.product_id, p.sku_code, p.product_name,
+            SELECT po.po_id, po.product_id, po.supplier_id, s.supplier_name, p.sku_code, p.product_name,
                    po.order_date, po.expected_date, po.received_date,
                    po.quantity_ordered, po.quantity_received, po.unit_cost,
                    po.status, po.actual_lead_time_days
             FROM purchase_orders po
             JOIN products p ON p.product_id = po.product_id
+            LEFT JOIN suppliers s ON s.supplier_id = po.supplier_id
             {where_sql}
             ORDER BY CASE po.status WHEN 'OPEN' THEN 1 WHEN 'RECEIVED' THEN 2 ELSE 3 END,
                      po.po_id DESC

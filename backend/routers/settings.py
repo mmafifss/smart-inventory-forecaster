@@ -82,6 +82,11 @@ def update_settings(
             if val not in ALLOWED_POLICIES:
                 raise HTTPException(status_code=422, detail=f"Invalid order_policy: {val}")
             normalized[k] = val
+        elif k == "alert_webhook_url":
+            val = str(raw_val or "").strip()
+            if val and not (val.startswith("http://") or val.startswith("https://")):
+                raise HTTPException(status_code=422, detail="alert_webhook_url must start with http:// or https://")
+            normalized[k] = val
         elif k in ("enable_censored_correction", "enable_lt_variability", "enable_po_table"):
             if not isinstance(raw_val, bool):
                 raise HTTPException(status_code=422, detail=f"{k} must be a boolean")

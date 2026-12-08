@@ -81,6 +81,11 @@ DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
         "category": "features",
         "description": "Active order sizing policy (COVERAGE | EOQ)",
     },
+    "alert_webhook_url": {
+        "value": "",
+        "category": "general",
+        "description": "Optional HTTP webhook URL for new CRITICAL/OVERDUE alerts",
+    },
 }
 
 

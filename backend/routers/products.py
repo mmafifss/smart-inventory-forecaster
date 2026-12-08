@@ -49,6 +49,8 @@ def _row_to_product_item(row: dict) -> ProductItem:
         product_name=str(row["product_name"]),
         category=str(row["category"]),
         category_id=int(row["category_id"]) if row.get("category_id") is not None else None,
+        supplier_id=int(row["supplier_id"]) if row.get("supplier_id") is not None else None,
+        supplier_name=row.get("supplier_name"),
         is_active=bool(row.get("is_active") if row.get("is_active") is not None else True),
         unit_cost=float(row["unit_cost"]),
         selling_price=float(row["selling_price"]),
@@ -99,6 +101,7 @@ def _row_to_product_item(row: dict) -> ProductItem:
 @router.get("", response_model=ProductsResponse)
 def list_products(
     category: str | None = None,
+    supplier_id: int | None = None,
     risk_status: str | None = None,
     abc_class: str | None = None,
     xyz_class: str | None = None,
@@ -125,6 +128,9 @@ def list_products(
     if category:
         clauses.append("p.category = :category")
         params["category"] = category
+    if supplier_id is not None:
+        clauses.append("p.supplier_id = :supplier_id")
+        params["supplier_id"] = supplier_id
     if risk_status:
         clauses.append("ia.risk_status = :risk_status")
         params["risk_status"] = risk_status
@@ -181,7 +187,8 @@ def list_products(
         text(
             f"""
             SELECT
-                p.product_id, p.sku_code, p.product_name, p.category, p.category_id, p.is_active,
+                p.product_id, p.sku_code, p.product_name, p.category, p.category_id,
+                p.supplier_id, s.supplier_name, p.is_active,
                 p.unit_cost, p.selling_price, p.current_stock,
                 COALESCE(vo.on_order_qty, p.on_order_qty) AS on_order_qty,
                 p.lead_time_days, p.min_order_qty,
@@ -200,6 +207,7 @@ def list_products(
             FROM products p
             LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
             LEFT JOIN v_on_order vo ON vo.product_id = p.product_id
+            LEFT JOIN suppliers s ON s.supplier_id = p.supplier_id
             {where_sql}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
@@ -232,7 +240,8 @@ def get_product_forecast(product_id: int, db: Session = Depends(get_db)) -> Prod
         text(
             """
             SELECT
-                p.product_id, p.sku_code, p.product_name, p.category, p.category_id, p.is_active,
+                p.product_id, p.sku_code, p.product_name, p.category, p.category_id,
+                p.supplier_id, s.supplier_name, p.is_active,
                 p.unit_cost, p.selling_price, p.current_stock,
                 COALESCE(vo.on_order_qty, p.on_order_qty) AS on_order_qty,
                 p.lead_time_days, p.min_order_qty,
@@ -251,6 +260,7 @@ def get_product_forecast(product_id: int, db: Session = Depends(get_db)) -> Prod
             FROM products p
             LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
             LEFT JOIN v_on_order vo ON vo.product_id = p.product_id
+            LEFT JOIN suppliers s ON s.supplier_id = p.supplier_id
             WHERE p.product_id = :pid
             """
         ),

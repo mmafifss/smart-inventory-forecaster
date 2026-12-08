@@ -198,7 +198,8 @@ def _fetch_product_item(db: Session, product_id: int) -> ProductItem:
         text(
             """
             SELECT
-                p.product_id, p.sku_code, p.product_name, p.category, p.category_id, p.is_active,
+                p.product_id, p.sku_code, p.product_name, p.category, p.category_id,
+                p.supplier_id, s.supplier_name, p.is_active,
                 p.unit_cost, p.selling_price, p.current_stock,
                 COALESCE(vo.on_order_qty, p.on_order_qty) AS on_order_qty,
                 p.lead_time_days, p.min_order_qty,
@@ -217,6 +218,7 @@ def _fetch_product_item(db: Session, product_id: int) -> ProductItem:
             FROM products p
             LEFT JOIN inventory_analytics ia ON ia.product_id = p.product_id
             LEFT JOIN v_on_order vo ON vo.product_id = p.product_id
+            LEFT JOIN suppliers s ON s.supplier_id = p.supplier_id
             WHERE p.product_id = :pid
             """
         ),
@@ -237,6 +239,14 @@ def create_master_product(
     if cat is None:
         raise HTTPException(status_code=422, detail=f"Invalid or inactive category_id {payload.category_id}")
 
+    if payload.supplier_id is not None:
+        sup = db.execute(
+            text("SELECT supplier_id FROM suppliers WHERE supplier_id = :sid AND is_active = TRUE"),
+            {"sid": payload.supplier_id},
+        ).first()
+        if sup is None:
+            raise HTTPException(status_code=422, detail=f"Invalid or inactive supplier_id {payload.supplier_id}")
+
     sku = payload.sku_code.strip()
     try:
         pid = int(
@@ -244,12 +254,12 @@ def create_master_product(
                 text(
                     """
                     INSERT INTO products (
-                        sku_code, product_name, category, category_id,
+                        sku_code, product_name, category, category_id, supplier_id,
                         unit_cost, selling_price, current_stock,
                         lead_time_days, min_order_qty, ordering_cost,
                         holding_cost_rate, order_multiple
                     ) VALUES (
-                        :sku, :name, :cat_name, :cat_id,
+                        :sku, :name, :cat_name, :cat_id, :sup_id,
                         :cost, :price, :stock,
                         :lt, :moq, :ord_cost,
                         :hold_rate, :mult
@@ -262,6 +272,7 @@ def create_master_product(
                     "name": payload.product_name.strip(),
                     "cat_name": cat["name"],
                     "cat_id": int(cat["category_id"]),
+                    "sup_id": payload.supplier_id,
                     "cost": payload.unit_cost,
                     "price": payload.selling_price,
                     "stock": payload.current_stock,
@@ -305,6 +316,7 @@ def update_master_product(
             raise HTTPException(status_code=422, detail=f"Invalid category_id {payload.category_id}")
         cat_name = str(cat["name"])
 
+    sup_id = payload.supplier_id if payload.supplier_id is not None else existing["supplier_id"]
     try:
         db.execute(
             text(
@@ -314,6 +326,7 @@ def update_master_product(
                     product_name = :name,
                     category = :cat_name,
                     category_id = :cat_id,
+                    supplier_id = :sup_id,
                     unit_cost = :cost,
                     selling_price = :price,
                     current_stock = :stock,
@@ -331,6 +344,7 @@ def update_master_product(
                 "name": payload.product_name.strip() if payload.product_name is not None else existing["product_name"],
                 "cat_name": cat_name,
                 "cat_id": cat_id,
+                "sup_id": sup_id,
                 "cost": payload.unit_cost if payload.unit_cost is not None else float(existing["unit_cost"]),
                 "price": payload.selling_price if payload.selling_price is not None else float(existing["selling_price"]),
                 "stock": payload.current_stock if payload.current_stock is not None else int(existing["current_stock"]),
