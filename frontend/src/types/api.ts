@@ -98,6 +98,10 @@ export interface ProductItem {
   lost_revenue_90d: number | null;
   demand_corrected: boolean;
   long_stockout: boolean;
+  data_status?: string;
+  data_quality_score?: number | null;
+  data_quality_tier?: "HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT" | null;
+  data_quality_flags?: string[];
 }
 
 export interface ProductsResponse {
@@ -627,4 +631,121 @@ export interface ProductSourcingResponse {
   annual_demand: number;
   recommended_supplier_id: number | null;
   offers: SupplierProductOut[];
+}
+
+// --- Phase 9: Defensive Ingestion, Quarantine & Data Health ---
+export interface DataPrepInspectResponse {
+  filename: string;
+  file_type: "csv" | "tsv" | "xlsx";
+  encoding: string;
+  delimiter: string | null;
+  sheets: string[];
+  selected_sheet: string | null;
+  detected_header_row: number;
+  headers: string[];
+  total_raw_rows: number;
+  stripped_footer_rows: number;
+  sample_rows: Record<string, string>[];
+  suggested_mapping: Record<string, string>;
+}
+
+export interface DataPrepSummary {
+  total_rows: number;
+  clean_rows: number;
+  skipped_status_rows: number;
+  auto_fixed_rows: number;
+  aggregated_from_rows: number;
+  negative_adjusted_rows: number;
+  quarantined_rows: number;
+  draft_skus_created?: number;
+}
+
+export interface DataPrepPreviewResponse {
+  summary: DataPrepSummary;
+  sample_clean_rows: Record<string, unknown>[];
+  sample_quarantine_rows: {
+    row_number: number;
+    raw_payload: Record<string, unknown>;
+    error_code: string;
+    error_message: string;
+  }[];
+  column_mapping: Record<string, string>;
+}
+
+export interface DataPrepCommitResponse {
+  batch_id: number;
+  replay: boolean;
+  status: "COMPLETED" | "PARTIAL" | "FAILED";
+  summary: DataPrepSummary;
+  quarantine_count: number;
+  analytics_stale: boolean;
+}
+
+export interface ImportProfileOut {
+  id: number;
+  name: string;
+  target_kind: "products" | "daily_sales";
+  column_mapping: Record<string, string>;
+  cleaning_rules: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ImportBatchOut {
+  id: number;
+  source_name: string;
+  target_kind: "products" | "daily_sales";
+  status: string;
+  total_rows: number;
+  clean_rows: number;
+  auto_fixed_rows: number;
+  quarantined_rows: number;
+  actor_name: string | null;
+  created_at: string;
+}
+
+export interface QuarantineRowOut {
+  id: number;
+  batch_id: number;
+  source_name: string;
+  target_kind: "products" | "daily_sales";
+  row_number: number;
+  raw_payload: Record<string, unknown>;
+  error_code: string;
+  error_message: string;
+  status: string;
+}
+
+export interface DataHealthSkuOut {
+  product_id: number;
+  sku_code: string;
+  product_name: string;
+  category: string;
+  unit_cost: number;
+  selling_price: number;
+  current_stock: number;
+  lead_time_days: number;
+  min_order_qty: number;
+  data_status: string;
+  data_quality_score: number;
+  data_quality_tier: "HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT";
+  data_quality_flags: string[];
+}
+
+export interface DataHealthSummaryOut {
+  avg_score: number;
+  tiers: Record<"HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT", number>;
+  draft_sku_count: number;
+  open_quarantine_count: number;
+  closure_count: number;
+  flagged_skus: DataHealthSkuOut[];
+}
+
+export interface ClosureOut {
+  id: number;
+  closure_date: string;
+  reason: string;
+  warehouse_id: number | null;
+  warehouse_name: string | null;
+  created_at: string;
 }

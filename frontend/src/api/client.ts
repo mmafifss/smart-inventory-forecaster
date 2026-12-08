@@ -6,11 +6,18 @@ import type {
   BatchOut,
   BatchSummaryOut,
   CategoryOut,
+  ClosureOut,
   DashboardSummary,
+  DataHealthSummaryOut,
+  DataPrepCommitResponse,
+  DataPrepInspectResponse,
+  DataPrepPreviewResponse,
   DemandAdjustmentPoint,
   DigestResponse,
   ExecutiveReportResponse,
   FeatureFlags,
+  ImportBatchOut,
+  ImportProfileOut,
   ImportSummaryResponse,
   LoginResponse,
   PipelineAccuracyItem,
@@ -26,6 +33,7 @@ import type {
   PurchaseOrderListResponse,
   PurchaseOrderOut,
   PurchaseOrderReceiveResponse,
+  QuarantineRowOut,
   SchedulerStatusResponse,
   SettingItemOut,
   SettingsUpdateResponse,
@@ -648,4 +656,161 @@ export function rejectPurchaseOrder(poId: number, reason?: string): Promise<Purc
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ reason: reason ?? null }),
   });
+}
+
+// --- Phase 9: Defensive Data Ingestion, Quarantine & Data Health ---
+export async function inspectDataPrepFile(
+  file: File,
+  targetKind: "products" | "daily_sales",
+  opts?: { sheet_name?: string; header_row?: number },
+): Promise<DataPrepInspectResponse> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("target_kind", targetKind);
+  if (opts?.sheet_name) form.append("sheet_name", opts.sheet_name);
+  if (opts?.header_row !== undefined) form.append("header_row", String(opts.header_row));
+  const res = await fetch("/api/data-prep/inspect", { method: "POST", body: form, headers: getAuthHeaders() });
+  if (!res.ok) throw new ApiError(res.status, await res.text());
+  return (await res.json()) as DataPrepInspectResponse;
+}
+
+export async function previewDataPrepFile(
+  file: File,
+  targetKind: "products" | "daily_sales",
+  columnMapping: Record<string, string>,
+  cleaningRules: Record<string, unknown>,
+  opts?: { sheet_name?: string; header_row?: number },
+): Promise<DataPrepPreviewResponse> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("target_kind", targetKind);
+  form.append("column_mapping", JSON.stringify(columnMapping));
+  form.append("cleaning_rules", JSON.stringify(cleaningRules));
+  if (opts?.sheet_name) form.append("sheet_name", opts.sheet_name);
+  if (opts?.header_row !== undefined) form.append("header_row", String(opts.header_row));
+  const res = await fetch("/api/data-prep/preview", { method: "POST", body: form, headers: getAuthHeaders() });
+  if (!res.ok) throw new ApiError(res.status, await res.text());
+  return (await res.json()) as DataPrepPreviewResponse;
+}
+
+export async function commitDataPrepFile(
+  file: File,
+  targetKind: "products" | "daily_sales",
+  columnMapping: Record<string, string>,
+  cleaningRules: Record<string, unknown>,
+  opts?: {
+    orphan_policy?: "QUARANTINE" | "AUTO_CREATE_DRAFT";
+    conflict_mode?: "UPSERT" | "REPLACE_DATE_RANGE";
+    profile_id?: number | null;
+    sheet_name?: string;
+    header_row?: number;
+  },
+): Promise<DataPrepCommitResponse> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("target_kind", targetKind);
+  form.append("column_mapping", JSON.stringify(columnMapping));
+  form.append("cleaning_rules", JSON.stringify(cleaningRules));
+  if (opts?.orphan_policy) form.append("orphan_policy", opts.orphan_policy);
+  if (opts?.conflict_mode) form.append("conflict_mode", opts.conflict_mode);
+  if (opts?.profile_id) form.append("profile_id", String(opts.profile_id));
+  if (opts?.sheet_name) form.append("sheet_name", opts.sheet_name);
+  if (opts?.header_row !== undefined) form.append("header_row", String(opts.header_row));
+  const res = await fetch("/api/data-prep/commit", { method: "POST", body: form, headers: getAuthHeaders() });
+  if (!res.ok) throw new ApiError(res.status, await res.text());
+  return (await res.json()) as DataPrepCommitResponse;
+}
+
+export function fetchImportProfiles(): Promise<ImportProfileOut[]> {
+  return requestJson<ImportProfileOut[]>("/api/data-prep/profiles");
+}
+
+export function saveImportProfile(body: {
+  name: string;
+  target_kind: "products" | "daily_sales";
+  column_mapping: Record<string, string>;
+  cleaning_rules: Record<string, unknown>;
+}): Promise<ImportProfileOut> {
+  return requestJson<ImportProfileOut>("/api/data-prep/profiles", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteImportProfile(id: number): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/api/data-prep/profiles/${id}`, { method: "DELETE" });
+}
+
+export function fetchImportBatches(): Promise<ImportBatchOut[]> {
+  return requestJson<ImportBatchOut[]>("/api/data-prep/batches");
+}
+
+export function fetchQuarantineRows(status = "OPEN"): Promise<QuarantineRowOut[]> {
+  return requestJson<QuarantineRowOut[]>(`/api/data-prep/quarantine?status=${encodeURIComponent(status)}`);
+}
+
+export function resolveQuarantineRow(
+  rowId: number,
+  editedPayload: Record<string, unknown>,
+  orphanPolicy: "QUARANTINE" | "AUTO_CREATE_DRAFT" = "QUARANTINE",
+): Promise<{ resolved: boolean }> {
+  return requestJson<{ resolved: boolean }>(
+    `/api/data-prep/quarantine/${rowId}/resolve?orphan_policy=${orphanPolicy}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ edited_payload: editedPayload }),
+    },
+  );
+}
+
+export function dismissQuarantineRow(rowId: number): Promise<{ dismissed: boolean }> {
+  return requestJson<{ dismissed: boolean }>(`/api/data-prep/quarantine/${rowId}/dismiss`, { method: "POST" });
+}
+
+export function fetchDataHealthSummary(): Promise<DataHealthSummaryOut> {
+  return requestJson<DataHealthSummaryOut>("/api/data-health/summary");
+}
+
+export function fetchClosures(): Promise<ClosureOut[]> {
+  return requestJson<ClosureOut[]>("/api/data-health/closures");
+}
+
+export function createClosure(body: {
+  closure_date: string;
+  reason: string;
+  warehouse_id?: number | null;
+}): Promise<ClosureOut> {
+  return requestJson<ClosureOut>("/api/data-health/closures", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteClosure(id: number): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/api/data-health/closures/${id}`, { method: "DELETE" });
+}
+
+export function activateDraftProduct(
+  productId: number,
+  body: {
+    product_name: string;
+    category: string;
+    unit_cost: number;
+    selling_price: number;
+    lead_time_days: number;
+    min_order_qty: number;
+    current_stock: number;
+  },
+): Promise<{ product_id: number; sku_code: string; data_status: string }> {
+  return requestJson<{ product_id: number; sku_code: string; data_status: string }>(
+    `/api/data-health/products/${productId}/activate-draft`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
 }

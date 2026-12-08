@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Edit2, Plus, Power, Trash2, Upload } from "lucide-react";
+import { Edit2, Plus, Power, Trash2 } from "lucide-react";
 import {
   createMasterCategory,
   createMasterProduct,
@@ -15,14 +15,14 @@ import {
   updateMasterCategory,
   updateMasterProduct,
   updateSupplier,
-  uploadImportCsv,
 } from "../api/client";
 import { useI18n } from "../i18n";
 import { useAuth } from "../lib/auth";
 import { formatCurrency } from "../lib/format";
-import type { CategoryOut, ImportSummaryResponse, ProductItem, SupplierOut } from "../types/api";
+import type { CategoryOut, ProductItem, SupplierOut } from "../types/api";
 import { CardSkeleton, ErrorBanner } from "../components/Skeleton";
 import { PromoCalendarTab } from "../components/master/PromoCalendarTab";
+import { SmartImportTab } from "../components/master/SmartImportTab";
 import { SourcingTab } from "../components/master/SourcingTab";
 import { WarehousesTab } from "../components/master/WarehousesTab";
 
@@ -69,12 +69,6 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
   const [pLt, setPLt] = useState("7");
   const [pMoq, setPMoq] = useState("1");
   const [pMult, setPMult] = useState("1");
-
-  // CSV Import state
-  const [importKind, setImportKind] = useState<"products" | "daily-sales">("products");
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [importRes, setImportRes] = useState<ImportSummaryResponse | null>(null);
-  const [importing, setImporting] = useState(false);
 
   const catsQuery = useQuery({
     queryKey: ["master-categories"],
@@ -270,26 +264,6 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
     }
   };
 
-  const handleUpload = async (dryRun: boolean) => {
-    if (!importFile) return;
-    setImporting(true);
-    setErrorMsg(null);
-    setImportRes(null);
-    try {
-      const res = await uploadImportCsv(importKind, importFile, dryRun);
-      setImportRes(res);
-      if (!dryRun && res.rows_failed === 0) {
-        queryClient.invalidateQueries({ queryKey: ["master-products"] });
-        queryClient.invalidateQueries({ queryKey: ["master-categories"] });
-        queryClient.invalidateQueries({ queryKey: ["products-table"] });
-      }
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "CSV upload failed");
-    } finally {
-      setImporting(false);
-    }
-  };
-
   return (
     <div className="space-y-4">
       {errorMsg && <ErrorBanner message={errorMsg} />}
@@ -374,7 +348,14 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {(prodsQuery.data?.items ?? []).map((p) => (
                       <tr key={p.product_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                        <td className="px-3 py-2 font-mono font-semibold">{p.sku_code}</td>
+                        <td className="px-3 py-2 font-mono font-semibold">
+                          {p.sku_code}
+                          {p.data_status === "DRAFT" && (
+                            <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                              DRAFT
+                            </span>
+                          )}
+                        </td>
                         <td className="max-w-[180px] truncate px-3 py-2">{p.product_name}</td>
                         <td className="px-3 py-2">{p.category}</td>
                         <td className="px-3 py-2 text-right tabular-nums">
@@ -502,83 +483,7 @@ export function MasterDataPage({ currencyCode = "USD" }: Props) {
           </div>
         )}
 
-        {tab === "import" && (
-          <div className="mt-4 space-y-4 text-xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <select
-                aria-label="Import kind"
-                value={importKind}
-                onChange={(e) => {
-                  setImportKind(e.target.value as "products" | "daily-sales");
-                  setImportRes(null);
-                }}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800"
-              >
-                <option value="products">Products CSV</option>
-                <option value="daily-sales">Daily Sales CSV</option>
-              </select>
-
-              <a
-                href={`/api/imports/templates/${importKind === "products" ? "products" : "daily_sales"}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download Template
-              </a>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <input
-                type="file"
-                accept=".csv"
-                onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
-                className="text-xs"
-              />
-              <button
-                type="button"
-                disabled={!importFile || importing}
-                onClick={() => handleUpload(true)}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
-              >
-                Dry Run
-              </button>
-              <button
-                type="button"
-                disabled={!importFile || importing}
-                onClick={() => handleUpload(false)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-700 disabled:opacity-40"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                {importing ? "Uploading..." : "Import CSV"}
-              </button>
-            </div>
-
-            {importRes && (
-              <div
-                className={`rounded-xl border p-4 ${
-                  importRes.rows_failed > 0
-                    ? "border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30"
-                    : "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30"
-                }`}
-              >
-                <p className="font-semibold">
-                  {importRes.dry_run ? "[DRY RUN] " : ""}
-                  Total: {importRes.rows_total} · Upserted: {importRes.rows_inserted_or_updated} ·
-                  Failed: {importRes.rows_failed}
-                </p>
-                {importRes.errors.length > 0 && (
-                  <ul className="mt-2 list-disc space-y-1 pl-5 text-red-700 dark:text-red-300">
-                    {importRes.errors.slice(0, 15).map((e, i) => (
-                      <li key={i}>
-                        Row {e.row} ({e.field}): {e.message}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+        {tab === "import" && <SmartImportTab canWrite={canWrite} onError={setErrorMsg} onInfo={setInfoMsg} />}
 
         {tab === "suppliers" && (
           <div className="mt-4 space-y-3">
