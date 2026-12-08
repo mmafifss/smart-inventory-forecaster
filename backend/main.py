@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import os
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
 
-from analytics_engine import config as ae_config
-from backend.routers import dashboard, master, pipeline, products, purchase_orders
+from analytics_engine.settings_loader import load_runtime_settings
+from backend.database import get_db
+from backend.routers import dashboard, master, pipeline, products, purchase_orders, settings
 from backend.schemas import HealthResponse
 
 app = FastAPI(
@@ -35,12 +37,15 @@ def health() -> HealthResponse:
 
 
 @app.get("/api/config/features", tags=["config"])
-def get_feature_flags() -> dict:
+def get_feature_flags(db: Session = Depends(get_db)) -> dict:
+    s = load_runtime_settings(db)
     return {
-        "censored_correction": ae_config.ENABLE_CENSORED_CORRECTION,
-        "lt_variability": ae_config.ENABLE_LT_VARIABILITY,
-        "po_table": ae_config.ENABLE_PO_TABLE,
-        "order_policy": ae_config.ORDER_POLICY,
+        "censored_correction": bool(s["enable_censored_correction"]),
+        "lt_variability": bool(s["enable_lt_variability"]),
+        "po_table": bool(s["enable_po_table"]),
+        "order_policy": str(s["order_policy"]),
+        "currency_code": str(s["currency_code"]),
+        "default_locale": str(s["default_locale"]),
     }
 
 
@@ -50,3 +55,4 @@ app.include_router(pipeline.router)
 app.include_router(purchase_orders.router)
 app.include_router(purchase_orders.plan_router)
 app.include_router(master.router)
+app.include_router(settings.router)

@@ -15,7 +15,12 @@ from analytics_engine.config import (
 )
 
 
-def classify_abc(revenues: pd.DataFrame) -> pd.DataFrame:
+def classify_abc(
+    revenues: pd.DataFrame,
+    *,
+    a_cutoff: float = ABC_A_CUTOFF,
+    b_cutoff: float = ABC_B_CUTOFF,
+) -> pd.DataFrame:
     """Classify SKUs into ABC classes using cumulative revenue share before each SKU.
 
     Expects columns: ``sku_code``, ``total_revenue_90d`` (plus optional passthrough cols).
@@ -49,9 +54,9 @@ def classify_abc(revenues: pd.DataFrame) -> pd.DataFrame:
         ordered["total_revenue_90d"] <= 0.0,
         "C",
         np.where(
-            cum_before < ABC_A_CUTOFF,
+            cum_before < a_cutoff,
             "A",
-            np.where(cum_before < ABC_B_CUTOFF, "B", "C"),
+            np.where(cum_before < b_cutoff, "B", "C"),
         ),
     )
     ordered["abc_class"] = abc
@@ -60,7 +65,12 @@ def classify_abc(revenues: pd.DataFrame) -> pd.DataFrame:
     return ordered.reindex(df.index)
 
 
-def classify_xyz_single(quantities: Sequence[float]) -> tuple[float | None, float, float, str]:
+def classify_xyz_single(
+    quantities: Sequence[float],
+    *,
+    x_max: float = XYZ_X_MAX,
+    y_max: float = XYZ_Y_MAX,
+) -> tuple[float | None, float, float, str]:
     """Compute (cv_score, avg_daily_demand, demand_std_dev, xyz_class) for a 90d raw series.
 
     Zero days must be included in ``quantities``.
@@ -76,9 +86,9 @@ def classify_xyz_single(quantities: Sequence[float]) -> tuple[float | None, floa
         return None, 0.0, sigma, "Z"
 
     cv = sigma / mu
-    if cv <= XYZ_X_MAX:
+    if cv <= x_max:
         xyz = "X"
-    elif cv <= XYZ_Y_MAX:
+    elif cv <= y_max:
         xyz = "Y"
     else:
         xyz = "Z"
@@ -86,15 +96,22 @@ def classify_xyz_single(quantities: Sequence[float]) -> tuple[float | None, floa
     return cv, mu, sigma, xyz
 
 
-def segment_skus(sku_stats: pd.DataFrame) -> pd.DataFrame:
+def segment_skus(
+    sku_stats: pd.DataFrame,
+    *,
+    a_cutoff: float = ABC_A_CUTOFF,
+    b_cutoff: float = ABC_B_CUTOFF,
+    x_max: float = XYZ_X_MAX,
+    y_max: float = XYZ_Y_MAX,
+) -> pd.DataFrame:
     """Run full ABC-XYZ segmentation.
 
     Expects columns: ``sku_code``, ``total_revenue_90d``, ``quantities_90d`` (sequence of floats).
     Returns DataFrame with ``abc_class``, ``xyz_class``, ``cv_score``,
     ``avg_daily_demand``, ``demand_std_dev`` added.
     """
-    df = classify_abc(sku_stats)
-    xyz_rows = [classify_xyz_single(q) for q in df["quantities_90d"]]
+    df = classify_abc(sku_stats, a_cutoff=a_cutoff, b_cutoff=b_cutoff)
+    xyz_rows = [classify_xyz_single(q, x_max=x_max, y_max=y_max) for q in df["quantities_90d"]]
     df["cv_score"] = [r[0] for r in xyz_rows]
     df["avg_daily_demand"] = [r[1] for r in xyz_rows]
     df["demand_std_dev"] = [r[2] for r in xyz_rows]

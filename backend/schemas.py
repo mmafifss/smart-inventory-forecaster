@@ -368,3 +368,20 @@ class MasterProductStatusRequest(BaseModel):
 class MasterProductResponse(BaseModel):
     product: ProductItem
     analytics_stale: bool = True
+
+
+class SettingItemOut(BaseModel):
+    setting_key: str
+    value: object
+    category: str
+    description: str | None = None
+    updated_at: dt.datetime | None = None
+
+
+class SettingsUpdateRequest(BaseModel):
+    settings: dict[str, object]
+
+
+class SettingsUpdateResponse(BaseModel):
+    settings: list[SettingItemOut]
+    analytics_stale: bool = False

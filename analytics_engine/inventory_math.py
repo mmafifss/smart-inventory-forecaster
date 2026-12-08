@@ -41,9 +41,10 @@ def z_from_service_level(sl: float) -> float:
     return float(norm.ppf(sl))
 
 
-def default_z(abc_class: str) -> float:
+def default_z(abc_class: str, class_z_map: dict[str, float] | None = None) -> float:
     """Return default Z-score for ABC class."""
-    return float(CLASS_Z.get(abc_class, CLASS_Z["C"]))
+    lookup = CLASS_Z if class_z_map is None else class_z_map
+    return float(lookup.get(abc_class, lookup.get("C", CLASS_Z["C"])))
 
 
 def safety_stock(
@@ -203,6 +204,8 @@ def compute_all(
     sigma_l: float = 0.0,
     ss_method: str | None = None,
     order_policy: str = "COVERAGE",
+    class_z_map: dict[str, float] | None = None,
+    review_cycle_days: int = REVIEW_CYCLE_DAYS,
 ) -> InventoryResult:
     """Compute all inventory metrics for a SKU from forecast & product attributes."""
     l_days = int(lead_time if lead_time is not None else _attr(product, "lead_time_days", 7))
@@ -210,7 +213,7 @@ def compute_all(
     if lead_time is None and lead_time_eff is not None:
         l_days = max(1, min(45, math.ceil(l_eff)))
 
-    z_val = float(z if z is not None else default_z(abc_class))
+    z_val = float(z if z is not None else default_z(abc_class, class_z_map))
     curr_stock = int(stock_override if stock_override is not None else _attr(product, "current_stock", 0))
     on_order = int(_attr(product, "on_order_qty", 0))
     moq = int(_attr(product, "min_order_qty", 1))
@@ -221,7 +224,7 @@ def compute_all(
     position = curr_stock + on_order
 
     d_lead = demand_over(forecast, l_days)
-    d_cover = demand_over(forecast, l_days + REVIEW_CYCLE_DAYS)
+    d_cover = demand_over(forecast, l_days + int(review_cycle_days))
     d_60 = demand_over(forecast, 60)
 
     d_bar = (d_lead / l_days) if l_days > 0 else 0.0

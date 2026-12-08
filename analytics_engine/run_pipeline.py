@@ -31,6 +31,7 @@ from analytics_engine.inventory_math import compute_all
 from analytics_engine.lead_time import lead_time_stats
 from analytics_engine.preprocessing import cap_iqr_series, preprocess_sku
 from analytics_engine.segmentation import segment_skus
+from analytics_engine.settings_loader import load_runtime_settings
 
 logging.basicConfig(
     level=logging.INFO,
@@ -54,19 +55,6 @@ def run_pipeline(
     order_policy: str | None = None,
 ) -> int:
     """Execute the full forecasting & inventory analytics pipeline."""
-    use_censored = cfg.ENABLE_CENSORED_CORRECTION if enable_censored is None else enable_censored
-    use_lt_var = cfg.ENABLE_LT_VARIABILITY if enable_lt_var is None else enable_lt_var
-    use_po_table = cfg.ENABLE_PO_TABLE if enable_po_table is None else enable_po_table
-    active_policy = (cfg.ORDER_POLICY if order_policy is None else order_policy).upper()
-    flags_payload = json.dumps(
-        {
-            "censored_correction": use_censored,
-            "lt_variability": use_lt_var,
-            "po_table": use_po_table,
-            "order_policy": active_policy,
-        }
-    )
-
     start_ts = time.monotonic()
     engine = create_engine(DATABASE_URL)
 
@@ -79,6 +67,45 @@ def run_pipeline(
         ).scalar_one()
         if not acquired:
             raise PipelineAlreadyRunningError("Pipeline is already running (advisory lock busy).")
+
+        runtime_cfg = load_runtime_settings(lock_conn)
+        use_censored = (
+            bool(runtime_cfg["enable_censored_correction"])
+            if enable_censored is None
+            else enable_censored
+        )
+        use_lt_var = (
+            bool(runtime_cfg["enable_lt_variability"])
+            if enable_lt_var is None
+            else enable_lt_var
+        )
+        use_po_table = (
+            bool(runtime_cfg["enable_po_table"])
+            if enable_po_table is None
+            else enable_po_table
+        )
+        active_policy = (
+            str(runtime_cfg["order_policy"]) if order_policy is None else order_policy
+        ).upper()
+        abc_a = float(runtime_cfg["abc_a_cutoff"])
+        abc_b = float(runtime_cfg["abc_b_cutoff"])
+        xyz_x = float(runtime_cfg["xyz_x_max"])
+        xyz_y = float(runtime_cfg["xyz_y_max"])
+        class_z_map = {
+            "A": float(runtime_cfg["class_z_a"]),
+            "B": float(runtime_cfg["class_z_b"]),
+            "C": float(runtime_cfg["class_z_c"]),
+        }
+        review_cycle = int(runtime_cfg["review_cycle_days"])
+
+        flags_payload = json.dumps(
+            {
+                "censored_correction": use_censored,
+                "lt_variability": use_lt_var,
+                "po_table": use_po_table,
+                "order_policy": active_policy,
+            }
+        )
 
         with engine.begin() as conn:
             if run_id is None:
@@ -263,7 +290,13 @@ def run_pipeline(
                     }
                 )
 
-            seg_df = segment_skus(pd.DataFrame(seg_input_rows)).set_index("product_id")
+            seg_df = segment_skus(
+                pd.DataFrame(seg_input_rows),
+                a_cutoff=abc_a,
+                b_cutoff=abc_b,
+                x_max=xyz_x,
+                y_max=xyz_y,
+            ).set_index("product_id")
 
             forecast_start = as_of_date + dt.timedelta(days=1)
             forecast_end = as_of_date + dt.timedelta(days=FORECAST_HORIZON_DAYS)
@@ -340,6 +373,8 @@ def run_pipeline(
                     sigma_l=lt_std,
                     ss_method=ss_method,
                     order_policy=active_policy,
+                    class_z_map=class_z_map,
+                    review_cycle_days=review_cycle,
                 )
                 csum = censor_by_pid[pid]
                 final_low_conf = fc.low_confidence or csum.low_confidence
