@@ -196,7 +196,8 @@ cd frontend && npm run test:e2e
 - Stockout detection uses end-of-day stock = 0; partial-day stockouts are invisible.
 - Lead-time statistics use at most 12 recent receipts, shrunk toward the configured value; SKUs with few receipts rely on the prior.
 - The model assumes normally distributed demand and lead time; actual cost savings will differ from the estimate.
-- No quantity discounts, multi-supplier sourcing, expiry/lot tracking, or budget optimization beyond the greedy priority rule.
+- Budget optimization uses heuristic priority (`GREEDY`) and revenue-protection-per-dollar (`VALUE_PER_DOLLAR`) rankings rather than an exact mixed-integer solver.
+- Rate limiting uses a single-process sliding window (`RATE_LIMIT_RPM`); multi-worker deployments should swap in a Redis-backed limiter.
 
 ## Screenshots
 
