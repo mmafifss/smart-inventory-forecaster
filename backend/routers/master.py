@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.audit import record_audit
 from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.routers.products import _row_to_product_item
@@ -62,7 +63,7 @@ def list_master_categories(
 def create_category(
     payload: CategoryCreateRequest,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> CategoryOut:
     code = payload.code.strip().upper()
     name = payload.name.strip()
@@ -79,6 +80,7 @@ def create_category(
             ),
             {"code": code, "name": name, "desc": payload.description},
         ).mappings().one()
+        record_audit(db, actor, "CATEGORY_CREATE", "CATEGORY", row["category_id"], {"code": code, "name": name})
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -100,7 +102,7 @@ def update_category(
     category_id: int,
     payload: CategoryUpdateRequest,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> CategoryOut:
     existing = db.execute(
         text("SELECT * FROM categories WHERE category_id = :cid FOR UPDATE"),
@@ -132,6 +134,7 @@ def update_category(
                 text("UPDATE products SET category = :name WHERE category_id = :cid"),
                 {"name": new_name, "cid": category_id},
             )
+        record_audit(db, actor, "CATEGORY_UPDATE", "CATEGORY", category_id, {"code": new_code, "name": new_name})
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -158,7 +161,7 @@ def update_category(
 def delete_category(
     category_id: int,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> CategoryOut:
     existing = db.execute(
         text("SELECT * FROM categories WHERE category_id = :cid FOR UPDATE"),
@@ -188,6 +191,7 @@ def delete_category(
         ),
         {"cid": category_id},
     ).mappings().one()
+    record_audit(db, actor, "CATEGORY_DELETE", "CATEGORY", category_id, {"code": row["code"]})
     db.commit()
 
     return CategoryOut(
@@ -239,7 +243,7 @@ def _fetch_product_item(db: Session, product_id: int) -> ProductItem:
 def create_master_product(
     payload: MasterProductCreateRequest,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> MasterProductResponse:
     cat = db.execute(
         text("SELECT category_id, name FROM categories WHERE category_id = :cid AND is_active = TRUE"),
@@ -293,6 +297,7 @@ def create_master_product(
                 },
             ).scalar_one()
         )
+        record_audit(db, actor, "PRODUCT_CREATE", "PRODUCT", pid, {"sku_code": sku})
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -306,7 +311,7 @@ def update_master_product(
     product_id: int,
     payload: MasterProductUpdateRequest,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> MasterProductResponse:
     existing = db.execute(
         text("SELECT * FROM products WHERE product_id = :pid FOR UPDATE"),
@@ -367,6 +372,7 @@ def update_master_product(
                 "pid": product_id,
             },
         )
+        record_audit(db, actor, "PRODUCT_UPDATE", "PRODUCT", product_id, {"sku_code": payload.sku_code or existing["sku_code"]})
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -380,7 +386,7 @@ def toggle_product_status(
     product_id: int,
     payload: MasterProductStatusRequest,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> MasterProductResponse:
     res = db.execute(
         text("UPDATE products SET is_active = :active WHERE product_id = :pid RETURNING product_id"),
@@ -388,5 +394,6 @@ def toggle_product_status(
     ).first()
     if res is None:
         raise HTTPException(status_code=404, detail=f"Product {product_id} not found")
+    record_audit(db, actor, "PRODUCT_STATUS", "PRODUCT", product_id, {"is_active": payload.is_active})
     db.commit()
     return MasterProductResponse(product=_fetch_product_item(db, product_id), analytics_stale=True)

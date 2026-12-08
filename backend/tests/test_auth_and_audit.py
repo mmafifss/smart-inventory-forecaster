@@ -131,3 +131,14 @@ def test_rbac_matrix_when_auth_enabled(monkeypatch) -> None:
         assert patched.status_code == 200
         assert patched.json()["role"] == "BUYER"
         assert patched.json()["is_active"] is False
+
+        # Audit logs: VIEWER and BUYER get 403, ADMIN sees recorded mutations
+        assert client.get("/api/audit-logs", headers=vh).status_code == 403
+        assert client.get("/api/audit-logs", headers=bh).status_code == 403
+        audit_resp = client.get("/api/audit-logs?action=SUPPLIER_CREATE", headers=ah)
+        assert audit_resp.status_code == 200, audit_resp.text
+        items = audit_resp.json()["items"]
+        assert any(
+            row["actor_username"] == "buyer" and row["entity_id"] == str(sup_id)
+            for row in items
+        )

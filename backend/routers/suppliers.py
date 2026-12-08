@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.audit import record_audit
 from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import (
@@ -62,7 +63,7 @@ def list_suppliers(
 def create_supplier(
     payload: SupplierCreateRequest,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> SupplierOut:
     code = payload.supplier_code.strip().upper()
     name = payload.supplier_name.strip()
@@ -87,6 +88,14 @@ def create_supplier(
                 "lt": payload.default_lead_time_days,
             },
         ).mappings().one()
+        record_audit(
+            db,
+            actor,
+            "SUPPLIER_CREATE",
+            "SUPPLIER",
+            row["supplier_id"],
+            {"supplier_code": code, "supplier_name": name},
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -110,7 +119,7 @@ def update_supplier(
     supplier_id: int,
     payload: SupplierUpdateRequest,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> SupplierOut:
     existing = db.execute(
         text("SELECT * FROM suppliers WHERE supplier_id = :sid FOR UPDATE"),
@@ -145,6 +154,14 @@ def update_supplier(
                 "sid": supplier_id,
             },
         ).mappings().one()
+        record_audit(
+            db,
+            actor,
+            "SUPPLIER_UPDATE",
+            "SUPPLIER",
+            supplier_id,
+            {"supplier_code": row["supplier_code"], "is_active": bool(row["is_active"])},
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -173,7 +190,7 @@ def update_supplier(
 def delete_supplier(
     supplier_id: int,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> SupplierOut:
     existing = db.execute(
         text("SELECT * FROM suppliers WHERE supplier_id = :sid FOR UPDATE"),
@@ -204,6 +221,7 @@ def delete_supplier(
         ),
         {"sid": supplier_id},
     ).mappings().one()
+    record_audit(db, actor, "SUPPLIER_DELETE", "SUPPLIER", supplier_id, {"supplier_code": row["supplier_code"]})
     db.commit()
     return SupplierOut(
         supplier_id=int(row["supplier_id"]),

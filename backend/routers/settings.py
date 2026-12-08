@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from analytics_engine.settings_loader import DEFAULT_SETTINGS
+from backend.audit import record_audit
 from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import SettingItemOut, SettingsUpdateRequest, SettingsUpdateResponse
@@ -55,7 +56,7 @@ def get_settings(
 def update_settings(
     payload: SettingsUpdateRequest,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("ADMIN")),
+    actor: Actor = Depends(require_role("ADMIN")),
 ) -> SettingsUpdateResponse:
     incoming = payload.settings
     if not incoming:
@@ -151,6 +152,7 @@ def update_settings(
                 "desc": meta["description"],
             },
         )
+    record_audit(db, actor, "SETTINGS_UPDATE", "SETTINGS", "app_settings", {"keys": list(incoming.keys())})
     db.commit()
 
     return SettingsUpdateResponse(settings=_fetch_all_settings(db), analytics_stale=stale)
@@ -159,7 +161,7 @@ def update_settings(
 @router.post("/reset", response_model=SettingsUpdateResponse)
 def reset_settings(
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("ADMIN")),
+    actor: Actor = Depends(require_role("ADMIN")),
 ) -> SettingsUpdateResponse:
     for k, meta in DEFAULT_SETTINGS.items():
         db.execute(
@@ -179,5 +181,6 @@ def reset_settings(
                 "desc": meta["description"],
             },
         )
+    record_audit(db, actor, "SETTINGS_RESET", "SETTINGS", "app_settings", None)
     db.commit()
     return SettingsUpdateResponse(settings=_fetch_all_settings(db), analytics_stale=True)

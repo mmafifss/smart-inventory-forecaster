@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.audit import record_audit
 from backend.auth import (
     Actor,
     create_access_token,
@@ -99,7 +100,7 @@ def list_users(
 @admin_router.post("", status_code=201, response_model=UserOut)
 def create_user(
     payload: UserCreateRequest,
-    _actor: Actor = Depends(require_role("ADMIN")),
+    actor: Actor = Depends(require_role("ADMIN")),
     db: Session = Depends(get_db),
 ) -> UserOut:
     uname = payload.username.strip()
@@ -119,6 +120,7 @@ def create_user(
                 "r": payload.role,
             },
         ).mappings().one()
+        record_audit(db, actor, "USER_CREATE", "USER", row["user_id"], {"username": uname, "role": payload.role})
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -138,7 +140,7 @@ def create_user(
 def update_user(
     user_id: int,
     payload: UserUpdateRequest,
-    _actor: Actor = Depends(require_role("ADMIN")),
+    actor: Actor = Depends(require_role("ADMIN")),
     db: Session = Depends(get_db),
 ) -> UserOut:
     existing = db.execute(
@@ -168,6 +170,14 @@ def update_user(
             "uid": user_id,
         },
     ).mappings().one()
+    record_audit(
+        db,
+        actor,
+        "USER_UPDATE",
+        "USER",
+        user_id,
+        {"role": row["role"], "is_active": bool(row["is_active"])},
+    )
     db.commit()
     return UserOut(
         user_id=int(row["user_id"]),

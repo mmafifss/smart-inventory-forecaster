@@ -597,6 +597,14 @@ def run_pipeline(
                 avg_wape,
                 duration,
             )
+            try:
+                from analytics_engine.alerts import generate_alerts
+
+                with engine.begin() as alert_conn:
+                    created_alerts = generate_alerts(alert_conn, as_of_date)
+                logger.info("Generated %d new alerts for as_of_date=%s", created_alerts, as_of_date)
+            except Exception as alert_exc:
+                logger.warning("Alert generation failed (non-fatal): %s", alert_exc)
             return run_id
         except Exception as exc:
             duration = round(time.monotonic() - start_ts, 2)

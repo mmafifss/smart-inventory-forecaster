@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from backend.audit import record_audit
 from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import ImportErrorItem, ImportSummaryResponse
@@ -74,7 +75,7 @@ async def import_products_csv(
     file: UploadFile = File(...),
     dry_run: bool = False,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ):
     raw_bytes = await file.read()
     rows = _decode_csv(raw_bytes, MAX_PRODUCTS_BYTES)
@@ -248,6 +249,14 @@ async def import_products_csv(
         if dry_run:
             db.rollback()
         else:
+            record_audit(
+                db,
+                actor,
+                "CSV_IMPORT_PRODUCTS",
+                "IMPORT",
+                file.filename,
+                {"rows_total": len(rows), "rows_inserted_or_updated": len(parsed_rows)},
+            )
             db.commit()
     except Exception as exc:
         db.rollback()
@@ -268,7 +277,7 @@ async def import_daily_sales_csv(
     file: UploadFile = File(...),
     dry_run: bool = False,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ):
     raw_bytes = await file.read()
     rows = _decode_csv(raw_bytes, MAX_SALES_BYTES)
@@ -397,6 +406,14 @@ async def import_daily_sales_csv(
         if dry_run:
             db.rollback()
         else:
+            record_audit(
+                db,
+                actor,
+                "CSV_IMPORT_SALES",
+                "IMPORT",
+                file.filename,
+                {"rows_total": len(rows), "rows_inserted_or_updated": len(sales_upserts)},
+            )
             db.commit()
     except Exception as exc:
         db.rollback()

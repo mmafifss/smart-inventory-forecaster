@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from backend.audit import record_audit
 from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import (
@@ -24,7 +25,7 @@ router = APIRouter(prefix="/api/pipeline", tags=["pipeline"])
 @router.post("/run", status_code=202, response_model=PipelineTriggerResponse)
 def trigger_pipeline_run(
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> PipelineTriggerResponse:
     """Trigger the analytics pipeline in a background subprocess; 409 if already running."""
     running = db.execute(
@@ -38,6 +39,7 @@ def trigger_pipeline_run(
             text("INSERT INTO pipeline_runs (status) VALUES ('RUNNING') RETURNING run_id")
         ).scalar_one()
     )
+    record_audit(db, actor, "PIPELINE_TRIGGER", "PIPELINE_RUN", run_id, None)
     db.commit()
 
     subprocess.Popen(

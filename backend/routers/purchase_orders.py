@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from analytics_engine.planner import plan as run_pr_plan
+from backend.audit import record_audit
 from backend.auth import Actor, require_role
 from backend.database import get_db
 from backend.schemas import (
@@ -51,7 +52,7 @@ def _row_to_po(r: dict) -> PurchaseOrderOut:
 def create_purchase_orders(
     payload: PurchaseOrderCreateRequest,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> list[PurchaseOrderOut]:
     """Create OPEN purchase orders atomically after validating MOQ and order_multiple."""
     as_of = db.execute(text("SELECT MAX(sale_date) FROM daily_sales")).scalar_one()
@@ -132,6 +133,14 @@ def create_purchase_orders(
             )
         )
 
+    record_audit(
+        db,
+        actor,
+        "PO_CREATE",
+        "PURCHASE_ORDER",
+        ",".join(str(x.po_id) for x in created),
+        {"count": len(created), "po_ids": [x.po_id for x in created]},
+    )
     db.commit()
     return created
 
@@ -201,7 +210,7 @@ def receive_purchase_order(
     po_id: int,
     payload: PurchaseOrderReceiveRequest,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> PurchaseOrderReceiveResponse:
     """Mark an OPEN PO as RECEIVED, increment stock, and upsert snapshot atomically."""
     po = db.execute(
@@ -275,6 +284,14 @@ def receive_purchase_order(
         {"pid": int(po["product_id"]), "sdate": recv_date, "stock": new_stock},
     )
 
+    record_audit(
+        db,
+        actor,
+        "PO_RECEIVE",
+        "PURCHASE_ORDER",
+        po_id,
+        {"quantity_received": payload.quantity_received, "new_stock": new_stock},
+    )
     db.commit()
     base = _row_to_po(
         {
@@ -290,7 +307,7 @@ def receive_purchase_order(
 def cancel_purchase_order(
     po_id: int,
     db: Session = Depends(get_db),
-    _actor: Actor = Depends(require_role("BUYER", "ADMIN")),
+    actor: Actor = Depends(require_role("BUYER", "ADMIN")),
 ) -> PurchaseOrderOut:
     """Cancel an OPEN purchase order (409 if not OPEN)."""
     po = db.execute(
@@ -323,6 +340,7 @@ def cancel_purchase_order(
         ),
         {"po_id": po_id},
     ).mappings().one()
+    record_audit(db, actor, "PO_CANCEL", "PURCHASE_ORDER", po_id, {"sku_code": po["sku_code"]})
     db.commit()
 
     return _row_to_po(

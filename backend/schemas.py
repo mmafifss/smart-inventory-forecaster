@@ -493,3 +493,48 @@ class UserUpdateRequest(BaseModel):
     role: Literal["ADMIN", "BUYER", "VIEWER"] | None = None
     is_active: bool | None = None
     password: str | None = Field(default=None, min_length=6, max_length=128)
+
+
+class AuditLogItem(BaseModel):
+    audit_id: int
+    actor_username: str
+    actor_role: str
+    action: str
+    entity_type: str
+    entity_id: str | None = None
+    payload_json: dict | list | None = None
+    created_at: dt.datetime | None = None
+
+
+class AuditLogListResponse(BaseModel):
+    items: list[AuditLogItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class AlertItem(BaseModel):
+    alert_id: int
+    alert_type: str
+    severity: str
+    dedupe_key: str
+    product_id: int | None = None
+    po_id: int | None = None
+    title: str
+    message: str
+    is_read: bool
+    acknowledged_by: str | None = None
+    acknowledged_at: dt.datetime | None = None
+    created_at: dt.datetime | None = None
+
+
+class AlertListResponse(BaseModel):
+    items: list[AlertItem]
+    total: int
+    unread_count: int
+    page: int
+    page_size: int
+
+
+class AlertAckAllResponse(BaseModel):
+    acknowledged_count: int
